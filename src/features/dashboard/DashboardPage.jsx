@@ -55,7 +55,7 @@ export function DashboardPage({
                 <div className="split-line">
                   <div>
                     <h3 className="list-item__title">{item.houseNumber} - {item.residentName}</h3>
-                    <div className="list-item__meta">{item.feeTypeName} · {item.billLabel}</div>
+                    <div className="list-item__meta">{item.feeTypeName} · {item.billLabel} · Penagih iuran</div>
                   </div>
                   <StatusBadge status={item.status}>{item.statusLabel}</StatusBadge>
                 </div>
@@ -82,11 +82,14 @@ export function DashboardPage({
       <SectionCard title="Hunian aktif" description="Penghuni yang sedang menempati rumah saat ini.">
         <div className="list">
           {activeAssignments.slice(0, 6).map((assignment) => (
-            <article key={assignment.houseId} className="list-item">
+            <article key={assignment.id} className="list-item">
               <div className="split-line">
                 <div>
                   <h3 className="list-item__title">{assignment.houseNumber}</h3>
-                  <div className="list-item__meta">{assignment.residentName}</div>
+                  <div className="list-item__meta">
+                    {assignment.residentName}
+                    {assignment.isHeadOfFamily ? ' · Kepala keluarga' : ''}
+                  </div>
                 </div>
                 <StatusBadge status={assignment.residentStatus}>
                   {assignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}

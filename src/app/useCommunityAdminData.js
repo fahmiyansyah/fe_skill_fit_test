@@ -330,7 +330,30 @@ export function useCommunityAdminData() {
       body: JSON.stringify({
         resident_id: Number(payload.residentId),
         start_date: payload.startDate || null,
+        is_head_of_family: Boolean(payload.isHeadOfFamily),
       }),
+    })
+
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }
+
+  async function deactivateHouseResident(payload) {
+    await apiRequest(`/custom/house-residents/deactivate/${payload.assignmentId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        end_date: payload.endDate || null,
+      }),
+    })
+
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }
+
+  async function setHeadOfFamily(payload) {
+    await apiRequest(`/custom/house-residents/set-head/${payload.assignmentId}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     })
 
     await reloadCoreData()
@@ -509,6 +532,7 @@ export function useCommunityAdminData() {
     billingRecords,
     currentUser,
     dashboardMetrics,
+    deactivateHouseResident,
     db,
     handleLogin,
     handleLogout,
@@ -531,6 +555,7 @@ export function useCommunityAdminData() {
     saveUser,
     assignResidentToHouse,
     error,
+    setHeadOfFamily,
     isLoading,
     recordPayment,
     vacateHouse,

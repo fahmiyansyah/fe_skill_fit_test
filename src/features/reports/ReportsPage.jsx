@@ -98,7 +98,7 @@ export function ReportsPage({
         <DataTable
           columns={[
             { key: 'houseNumber', label: 'Rumah' },
-            { key: 'residentName', label: 'Penghuni' },
+            { key: 'residentName', label: 'Kepala keluarga' },
             { key: 'statusLabel', label: 'Status' },
             { key: 'totalAmount', label: 'Total', render: (row) => formatCurrency(row.totalAmount) },
             { key: 'paidAmount', label: 'Terbayar', render: (row) => formatCurrency(row.paidAmount) },

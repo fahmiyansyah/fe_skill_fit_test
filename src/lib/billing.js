@@ -14,7 +14,17 @@ export function getActiveHouseAssignments(db) {
         residentStatus: resident?.residentStatus ?? 'contract',
       }
     })
-    .sort((left, right) => left.houseNumber.localeCompare(right.houseNumber))
+    .sort((left, right) => {
+      if (left.houseNumber !== right.houseNumber) {
+        return left.houseNumber.localeCompare(right.houseNumber)
+      }
+
+      if (left.isHeadOfFamily !== right.isHeadOfFamily) {
+        return left.isHeadOfFamily ? -1 : 1
+      }
+
+      return left.residentName.localeCompare(right.residentName)
+    })
 }
 
 export function getHouseResidentHistory(db) {
@@ -27,6 +37,7 @@ export function getHouseResidentHistory(db) {
         ...item,
         houseNumber: house?.houseNumber ?? '-',
         residentName: resident?.fullName ?? '-',
+        residentStatus: resident?.residentStatus ?? 'contract',
       }
     })
     .sort((left, right) => right.startDate.localeCompare(left.startDate))
@@ -176,9 +187,9 @@ export function computeDashboardMetrics({
     totalIncome,
     totalExpense,
     runningBalance,
-    occupiedHouses: activeAssignments.length,
+    occupiedHouses: new Set(activeAssignments.map((assignment) => assignment.houseId)).size,
     totalHouses: houses.length,
-    occupancyRate: Math.round((activeAssignments.length / houses.length) * 100),
+    occupancyRate: Math.round((new Set(activeAssignments.map((assignment) => assignment.houseId)).size / houses.length) * 100),
     totalOutstanding: outstandingBillDetails.reduce((total, item) => total + item.remainingAmount, 0),
     outstandingCount: outstandingBillDetails.length,
     averageMonthlyIncome: Math.round(totalIncome / Math.max(monthlyFinanceSeries.length, 1)),

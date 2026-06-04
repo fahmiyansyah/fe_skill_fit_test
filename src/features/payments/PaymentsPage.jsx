@@ -111,7 +111,7 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
           <form className="stack" onSubmit={handleSubmit}>
             <div className="form-grid">
               <label className="field">
-                <span className="field__label">Penghuni</span>
+                <span className="field__label">Kepala keluarga / penagih</span>
                 <select
                   className="select-control"
                   value={selectedResidentId}
@@ -177,7 +177,7 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
                   </label>
                 ))
               ) : (
-                <EmptyState title="Tidak ada outstanding" description="Penghuni ini sudah lunas." />
+                <EmptyState title="Tidak ada outstanding" description="Kepala keluarga ini sudah lunas." />
               )}
             </div>
 

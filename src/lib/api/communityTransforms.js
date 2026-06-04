@@ -49,6 +49,7 @@ export function normalizeHouseResident(item) {
     startDate: toDateString(item.start_date),
     endDate: toDateString(item.end_date),
     isActive: Boolean(item.is_active),
+    isHeadOfFamily: Boolean(item.is_head_of_family),
   }
 }
 
@@ -118,6 +119,7 @@ export function normalizeMonthlyBill(item) {
       houseNumber: item.house?.house_number ?? '-',
       residentId: item.resident_id,
       residentName: item.resident?.full_name ?? '-',
+      payerName: item.resident?.full_name ?? '-',
       billMonth,
       billYear,
       billLabel,
@@ -135,6 +137,7 @@ export function normalizeMonthlyBill(item) {
     houseNumber: item.house?.house_number ?? '-',
     residentId: item.resident_id,
     residentName: item.resident?.full_name ?? '-',
+    payerName: item.resident?.full_name ?? '-',
     billMonth,
     billYear,
     monthKey: buildMonthKey(billYear, billMonth),

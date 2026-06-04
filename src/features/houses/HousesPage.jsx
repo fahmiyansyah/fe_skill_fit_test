@@ -23,10 +23,12 @@ export function HousesPage({
   activeAssignments,
   assignResidentToHouse,
   billingRecords,
+  deactivateHouseResident,
   db,
   houseHistories,
   outstandingBillDetails,
   saveHouse,
+  setHeadOfFamily,
   vacateHouse,
 }) {
   const [selectedHouseId, setSelectedHouseId] = useState(db.houses[0]?.id ?? null)
@@ -83,7 +85,8 @@ export function HousesPage({
 
         const history = houseHistories.filter((historyItem) => historyItem.houseId === item.id)
         const bills = billingRecords.monthlyBills.filter((bill) => bill.houseId === item.id).slice(0, 6)
-        const currentAssignment = activeAssignments.find((assignment) => assignment.houseId === item.id) ?? null
+        const currentAssignments = activeAssignments.filter((assignment) => assignment.houseId === item.id)
+        const currentHeadOfFamily = currentAssignments.find((assignment) => assignment.isHeadOfFamily) ?? null
 
         return (
           <SectionCard title="Detail rumah" description="Mode view rumah beserta histori penghuni dan billing.">
@@ -92,33 +95,65 @@ export function HousesPage({
                 <DetailItem label="Nomor rumah" value={item.houseNumber} />
                 <DetailItem label="Alamat" value={item.address} />
                 <DetailItem label="Status" value={item.occupancyStatus === 'occupied' ? 'Dihuni' : 'Kosong'} />
-                <DetailItem label="Penghuni aktif" value={item.occupantName} />
+                <DetailItem label="Kepala keluarga" value={currentHeadOfFamily?.residentName ?? 'Belum ditentukan'} />
+                <DetailItem label="Jumlah penghuni aktif" value={String(currentAssignments.length)} />
                 <DetailItem label="Outstanding" value={formatCurrency(item.outstanding)} />
               </div>
 
               <SectionCard
                 title="Penentuan penghuni rumah"
-                description="Tentukan siapa yang menempati rumah ini atau kosongkan rumah saat penghuni pindah."
+                description="Satu rumah bisa punya beberapa penghuni aktif. Kepala keluarga akan menjadi identitas penagih iuran."
                 actions={
-                  currentAssignment ? (
+                  currentAssignments.length > 0 ? (
                     <button
                       type="button"
                       className="button button--subtle"
                       onClick={() => vacateHouse({ houseId: item.id, endDate: new Date().toISOString().slice(0, 10) })}
                     >
-                      Kosongkan rumah
+                      Nonaktifkan penghuni terbaru
                     </button>
                   ) : null
                 }
               >
-                {currentAssignment ? (
-                  <div className="detail-grid">
-                    <DetailItem label="Penghuni saat ini" value={currentAssignment.residentName} />
-                    <DetailItem label="Mulai huni" value={formatDateLong(currentAssignment.startDate)} />
-                    <DetailItem
-                      label="Tipe penghuni"
-                      value={currentAssignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}
-                    />
+                {currentAssignments.length > 0 ? (
+                  <div className="list">
+                    {currentAssignments.map((assignment) => (
+                      <article key={assignment.id} className="list-item">
+                        <div className="split-line">
+                          <div>
+                            <h3 className="list-item__title">
+                              {assignment.residentName}
+                              {assignment.isHeadOfFamily ? ' · Kepala keluarga' : ''}
+                            </h3>
+                            <div className="list-item__meta">
+                              {assignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'} ·
+                              {' '}Mulai {formatDateLong(assignment.startDate)}
+                            </div>
+                          </div>
+                          <div className="toolbar__actions">
+                            {!assignment.isHeadOfFamily ? (
+                              <button
+                                type="button"
+                                className="button button--ghost"
+                                onClick={() => setHeadOfFamily({ assignmentId: assignment.id })}
+                              >
+                                Jadikan kepala keluarga
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="button button--subtle"
+                              onClick={() => deactivateHouseResident({
+                                assignmentId: assignment.id,
+                                endDate: new Date().toISOString().slice(0, 10),
+                              })}
+                            >
+                              Nonaktifkan
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
                   </div>
                 ) : (
                   <div className="muted">Rumah ini belum punya penghuni aktif.</div>
@@ -128,7 +163,7 @@ export function HousesPage({
                   houseId={item.id}
                   residents={db.residents}
                   activeAssignments={activeAssignments}
-                  currentResidentId={currentAssignment?.residentId ?? null}
+                  hasHeadOfFamily={Boolean(currentHeadOfFamily)}
                   onAssign={assignResidentToHouse}
                 />
               </SectionCard>
@@ -172,26 +207,24 @@ export function HousesPage({
   )
 }
 
-function AssignResidentForm({ activeAssignments, currentResidentId, houseId, onAssign, residents }) {
-  const [formValues, setFormValues] = useState({
-    houseId: String(houseId),
-    residentId: String(residents[0]?.id ?? ''),
-    startDate: '2026-06-04',
-    endDate: '',
-  })
-
+function AssignResidentForm({ activeAssignments, hasHeadOfFamily, houseId, onAssign, residents }) {
   const selectableResidents = residents.filter((resident) => {
     const activeAssignment = activeAssignments.find((item) => item.residentId === resident.id)
+    return !activeAssignment
+  })
 
-    if (!activeAssignment) {
-      return true
-    }
-
-    return resident.id === currentResidentId
+  const [formValues, setFormValues] = useState({
+    houseId: String(houseId),
+    residentId: String(selectableResidents[0]?.id ?? ''),
+    startDate: '2026-06-04',
+    isHeadOfFamily: false,
   })
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (!formValues.residentId) {
+      return
+    }
     await onAssign({ ...formValues, houseId: String(houseId) })
   }
 
@@ -222,7 +255,28 @@ function AssignResidentForm({ activeAssignments, currentResidentId, houseId, onA
               onChange={(event) => setFormValues((current) => ({ ...current, startDate: event.target.value }))}
             />
           </label>
+          <label className="field">
+            <span className="field__label">Penagih iuran</span>
+            <span className="toggle">
+              <input
+                type="checkbox"
+                disabled={hasHeadOfFamily}
+                checked={formValues.isHeadOfFamily}
+                onChange={(event) => setFormValues((current) => ({ ...current, isHeadOfFamily: event.target.checked }))}
+              />
+              <span>
+                {hasHeadOfFamily
+                  ? 'Sudah ada kepala keluarga aktif'
+                  : formValues.isHeadOfFamily
+                    ? 'Jadikan kepala keluarga'
+                    : 'Penghuni biasa'}
+              </span>
+            </span>
+          </label>
         </div>
+        {selectableResidents.length === 0 ? (
+          <div className="muted">Semua penghuni yang tersedia sedang aktif di rumah lain.</div>
+        ) : null}
         <button type="submit" className="button button--primary">
           Simpan assignment
         </button>
