@@ -22,6 +22,29 @@ export function FieldRenderer({ field, onChange, value }) {
     )
   }
 
+  if (field.type === 'file') {
+    const fileLabel =
+      value instanceof File
+        ? value.name
+        : typeof value === 'string' && value
+          ? value
+          : 'Belum ada file'
+
+    return (
+      <label className={wrapperClassName}>
+        <span className="field__label">{field.label}</span>
+        <input
+          className="field-control"
+          type="file"
+          accept={field.accept}
+          onChange={(event) => onChange(event.target.files?.[0] ?? null)}
+        />
+        <span className="field__hint">{fileLabel}</span>
+        {field.hint ? <span className="field__hint">{field.hint}</span> : null}
+      </label>
+    )
+  }
+
   if (field.type === 'select') {
     return (
       <label className={wrapperClassName}>

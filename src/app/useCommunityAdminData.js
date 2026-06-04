@@ -1,86 +1,232 @@
-import { useMemo, useState } from 'react'
-import { createCrudResource } from '../lib/api/createCrudResource'
-import { createLifecycleManager } from '../lib/api/createLifecycleManager'
-import { computeDashboardMetrics, computeMonthlyFinanceSeries, computeOutstandingBillDetails, generateBillingRecords, getActiveHouseAssignments, getHouseResidentHistory } from '../lib/billing'
-import { formatCurrency, getMonthKeyFromDate, parseMonthKey } from '../lib/formatters'
-import { createInitialData } from '../data/seed'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  computeDashboardMetrics,
+  computeOutstandingBillDetails,
+  getActiveHouseAssignments,
+  getHouseResidentHistory,
+} from '../lib/billing'
+import {
+  apiRequest,
+  fetchAllPages,
+  fetchCurrentUser,
+  hasStoredToken,
+  login,
+  logout,
+  uploadFile,
+} from '../lib/api/client'
+import { buildDb, normalizeMonthlyBill, normalizeMonthlyDetail } from '../lib/api/communityTransforms'
+import { buildMonthKey, formatCurrency, parseMonthKey } from '../lib/formatters'
 
-const resourceHooks = createLifecycleManager()
+function buildMonthlyFinanceSeries(reportSummary) {
+  return (reportSummary?.summary ?? []).map((item) => ({
+    monthKey: buildMonthKey(reportSummary.year, item.month),
+    income: Number(item.income ?? 0),
+    expense: Number(item.expense ?? 0),
+    balance: Number(item.running_balance ?? 0),
+    billed: 0,
+  }))
+}
 
-resourceHooks.register('houses', 'afterUpdate', ({ nextData, payload }) => {
-  if (payload.houseId == null || payload.occupancyStatus == null) {
-    return nextData
-  }
+function normalizeMonthlyBills(rows) {
+  const monthlyBills = rows.map(normalizeMonthlyBill)
+  const billDetails = monthlyBills.flatMap((bill) => bill.details)
 
+  return { monthlyBills, billDetails }
+}
+
+function createEmptyMonthlyDetail(monthKey) {
   return {
-    ...nextData,
-    houses: nextData.houses.map((house) =>
-      house.id === payload.houseId
-        ? { ...house, occupancyStatus: payload.occupancyStatus }
-        : house,
-    ),
+    incomeEntries: [],
+    expenseEntries: [],
+    bills: [],
+    totalIncome: 0,
+    totalExpense: 0,
+    monthKey,
   }
-})
+}
 
 export function useCommunityAdminData() {
-  const [db, setDb] = useState(createInitialData)
+  const [db, setDb] = useState({
+    users: [],
+    residents: [],
+    houses: [],
+    houseResidents: [],
+    feeTypes: [],
+    expenseCategories: [],
+    expenses: [],
+    payments: [],
+  })
   const [activePage, setActivePage] = useState('dashboard')
   const [selectedYear, setSelectedYear] = useState(2026)
   const [selectedMonthKey, setSelectedMonthKey] = useState('2026-06')
+  const [billingRecords, setBillingRecords] = useState({ monthlyBills: [], billDetails: [] })
+  const [monthlyFinanceSeries, setMonthlyFinanceSeries] = useState([])
+  const [monthlyDetail, setMonthlyDetail] = useState(createEmptyMonthlyDetail('2026-06'))
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [currentUser, setCurrentUser] = useState(null)
+  const [isAuthenticated, setIsAuthenticated] = useState(hasStoredToken())
+  const hasLoadedInitialData = useRef(false)
+  const initialPeriodRef = useRef({ year: 2026, monthKey: '2026-06' })
 
-  const residentsCrud = useMemo(
-    () =>
-      createCrudResource({
-        resourceName: 'residents',
-        setData: setDb,
-        hooks: resourceHooks,
-      }),
-    [],
-  )
+  const reloadCoreData = useCallback(async () => {
+    const [
+      users,
+      residents,
+      houses,
+      houseResidents,
+      feeTypes,
+      expenseCategories,
+      expenses,
+      payments,
+    ] = await Promise.all([
+      fetchAllPages('/users'),
+      fetchAllPages('/residents'),
+      fetchAllPages('/houses'),
+      fetchAllPages('/house-residents?with=house,resident'),
+      fetchAllPages('/fee-types'),
+      fetchAllPages('/expense-categories'),
+      fetchAllPages('/expenses?with=category'),
+      fetchAllPages('/payments?with=resident,house,paymentDetails.monthlyBillDetail.feeType'),
+    ])
 
-  const housesCrud = useMemo(
-    () =>
-      createCrudResource({
-        resourceName: 'houses',
-        setData: setDb,
-        hooks: resourceHooks,
+    setDb(
+      buildDb({
+        users,
+        residents,
+        houses,
+        houseResidents,
+        feeTypes,
+        expenseCategories,
+        expenses,
+        payments,
       }),
-    [],
-  )
+    )
+  }, [])
 
-  const expensesCrud = useMemo(
-    () =>
-      createCrudResource({
-        resourceName: 'expenses',
-        setData: setDb,
-        hooks: resourceHooks,
-      }),
-    [],
-  )
+  const ensureYearlyBills = useCallback(async (year) => {
+    await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        apiRequest('/custom/monthly-bills/generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            month: index + 1,
+            year,
+          }),
+        }),
+      ),
+    )
+  }, [])
 
-  const expenseCategoriesCrud = useMemo(
-    () =>
-      createCrudResource({
-        resourceName: 'expenseCategories',
-        setData: setDb,
-        hooks: resourceHooks,
-      }),
-    [],
-  )
+  const reloadBillingData = useCallback(async (year, monthKey) => {
+    const { month } = parseMonthKey(monthKey)
+
+    await ensureYearlyBills(year)
+
+    const [monthlyBillsRows, reportSummaryPayload, monthlyDetailPayload] = await Promise.all([
+      fetchAllPages(`/monthly-bills?bill_year=${year}&with=house,resident,details.feeType&sort_by=bill_month&sort_direction=asc`),
+      apiRequest(`/custom/reports/summary?year=${year}`),
+      apiRequest(`/custom/reports/monthly-detail?month=${month}&year=${year}`),
+    ])
+
+    const nextBillingRecords = normalizeMonthlyBills(monthlyBillsRows)
+    const normalizedMonthlyDetail = normalizeMonthlyDetail(monthlyDetailPayload.data)
+    normalizedMonthlyDetail.bills = nextBillingRecords.monthlyBills.filter(
+      (bill) => bill.billMonth === month && bill.billYear === year,
+    )
+
+    setBillingRecords(nextBillingRecords)
+    setMonthlyFinanceSeries(buildMonthlyFinanceSeries(reportSummaryPayload.data))
+    setMonthlyDetail(normalizedMonthlyDetail)
+  }, [ensureYearlyBills])
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadInitialData() {
+      if (!hasStoredToken()) {
+        setIsLoading(false)
+        setIsAuthenticated(false)
+        return
+      }
+
+      setIsLoading(true)
+      setError('')
+      setAuthError('')
+
+      try {
+        const user = await fetchCurrentUser()
+
+        if (!isMounted) {
+          return
+        }
+
+        setCurrentUser(user)
+        setIsAuthenticated(true)
+        await reloadCoreData()
+        await reloadBillingData(initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
+        hasLoadedInitialData.current = true
+      } catch (loadError) {
+        if (!isMounted) {
+          return
+        }
+
+        setCurrentUser(null)
+        setIsAuthenticated(false)
+        setAuthError(loadError.message ?? 'Gagal login ke API.')
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    loadInitialData()
+
+    return () => {
+      isMounted = false
+    }
+  }, [reloadBillingData, reloadCoreData])
+
+  useEffect(() => {
+    if (!hasLoadedInitialData.current) {
+      return
+    }
+
+    let isMounted = true
+
+    async function loadPeriodData() {
+      setIsLoading(true)
+      setError('')
+
+      try {
+        await reloadBillingData(selectedYear, selectedMonthKey)
+      } catch (loadError) {
+        if (!isMounted) {
+          return
+        }
+
+        setError(loadError.message ?? 'Gagal memuat data periode.')
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    loadPeriodData()
+
+    return () => {
+      isMounted = false
+    }
+  }, [reloadBillingData, selectedMonthKey, selectedYear])
 
   const activeAssignments = useMemo(() => getActiveHouseAssignments(db), [db])
   const houseHistories = useMemo(() => getHouseResidentHistory(db), [db])
-  const billingRecords = useMemo(
-    () => generateBillingRecords(db, selectedYear),
-    [db, selectedYear],
-  )
   const outstandingBillDetails = useMemo(
     () => computeOutstandingBillDetails(billingRecords),
     [billingRecords],
-  )
-  const monthlyFinanceSeries = useMemo(
-    () => computeMonthlyFinanceSeries(db, billingRecords, selectedYear),
-    [db, billingRecords, selectedYear],
   )
   const dashboardMetrics = useMemo(
     () =>
@@ -95,27 +241,6 @@ export function useCommunityAdminData() {
     [db.houses, db.payments, db.residents, activeAssignments, monthlyFinanceSeries, outstandingBillDetails],
   )
 
-  const monthlyDetail = useMemo(() => {
-    const { year, month } = parseMonthKey(selectedMonthKey)
-    const incomeEntries = db.payments.filter(
-      (payment) => getMonthKeyFromDate(payment.paymentDate) === selectedMonthKey,
-    )
-    const expenseEntries = db.expenses.filter(
-      (expense) => getMonthKeyFromDate(expense.expenseDate) === selectedMonthKey,
-    )
-    const bills = billingRecords.monthlyBills.filter(
-      (bill) => bill.billMonth === month && bill.billYear === year,
-    )
-
-    return {
-      incomeEntries,
-      expenseEntries,
-      bills,
-      totalIncome: incomeEntries.reduce((total, item) => total + item.totalPaid, 0),
-      totalExpense: expenseEntries.reduce((total, item) => total + item.amount, 0),
-    }
-  }, [billingRecords.monthlyBills, db.expenses, db.payments, selectedMonthKey])
-
   const shellSummary = {
     occupiedHouses: dashboardMetrics.occupiedHouses,
     totalResidents: db.residents.length,
@@ -123,122 +248,253 @@ export function useCommunityAdminData() {
     cashBalance: formatCurrency(dashboardMetrics.runningBalance),
   }
 
-  function saveResident(payload) {
+  async function saveUser(payload) {
+    const body = {
+      name: payload.name,
+      email: payload.email,
+      role: payload.role,
+      ...(payload.password ? { password: payload.password } : {}),
+    }
+
     if (payload.id) {
-      residentsCrud.update(payload.id, payload)
-      return
-    }
-
-    residentsCrud.create(payload)
-  }
-
-  function saveHouse(payload) {
-    if (payload.id) {
-      housesCrud.update(payload.id, payload)
-      return
-    }
-
-    housesCrud.create(payload)
-  }
-
-  function assignResidentToHouse(payload) {
-    const nextAssignment = {
-      id: payload.id ?? Date.now(),
-      houseId: Number(payload.houseId),
-      residentId: Number(payload.residentId),
-      startDate: payload.startDate,
-      endDate: payload.endDate || '',
-      isActive: !payload.endDate,
-    }
-
-    setDb((current) => {
-      const activeForHouse = current.houseResidents.find(
-        (item) => item.houseId === nextAssignment.houseId && item.isActive,
-      )
-
-      const previousAssignments = current.houseResidents.map((item) => {
-        if (!activeForHouse || item.id !== activeForHouse.id) {
-          return item
-        }
-
-        return {
-          ...item,
-          isActive: false,
-          endDate:
-            item.endDate ||
-            new Date(new Date(nextAssignment.startDate).getTime() - 86400000)
-              .toISOString()
-              .slice(0, 10),
-        }
+      await apiRequest(`/users/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
       })
-
-      return {
-        ...current,
-        houseResidents: [...previousAssignments, nextAssignment],
-        houses: current.houses.map((house) =>
-          house.id === nextAssignment.houseId
-            ? { ...house, occupancyStatus: 'occupied' }
-            : house,
-        ),
-      }
-    })
-  }
-
-  function saveExpenseCategory(payload) {
-    if (payload.id) {
-      expenseCategoriesCrud.update(payload.id, payload)
-      return
+    } else {
+      await apiRequest('/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...body,
+          password: payload.password,
+        }),
+      })
     }
 
-    expenseCategoriesCrud.create(payload)
+    await reloadCoreData()
   }
 
-  function saveExpense(payload) {
-    const normalizedPayload = {
-      ...payload,
+  async function saveResident(payload) {
+    const ktpFilename = payload.ktpPhoto instanceof File
+      ? await uploadFile(payload.ktpPhoto)
+      : payload.ktpPhoto || null
+
+    const body = {
+      full_name: payload.fullName,
+      phone_number: payload.phoneNumber,
+      resident_status: payload.residentStatus,
+      ktp_photo: ktpFilename,
+      is_married: Boolean(payload.isMarried),
+    }
+
+    if (payload.id) {
+      await apiRequest(`/residents/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+    } else {
+      await apiRequest('/residents', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    }
+
+    await reloadCoreData()
+  }
+
+  async function saveHouse(payload) {
+    const body = {
+      house_number: payload.houseNumber,
+      address: payload.address || null,
+      occupancy_status: payload.occupancyStatus,
+    }
+
+    if (payload.id) {
+      await apiRequest(`/houses/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+    } else {
+      await apiRequest('/houses', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    }
+
+    await reloadCoreData()
+  }
+
+  async function assignResidentToHouse(payload) {
+    await apiRequest(`/custom/houses/assign-resident/${payload.houseId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        resident_id: Number(payload.residentId),
+        start_date: payload.startDate || null,
+      }),
+    })
+
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }
+
+  async function vacateHouse(payload) {
+    await apiRequest(`/custom/houses/vacate/${payload.houseId}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        end_date: payload.endDate || null,
+      }),
+    })
+
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }
+
+  async function saveFeeType(payload) {
+    const body = {
+      name: payload.name,
       amount: Number(payload.amount),
-      expenseCategoryId: Number(payload.expenseCategoryId),
+      description: payload.description || null,
+      is_active: Boolean(payload.isActive),
     }
 
     if (payload.id) {
-      expensesCrud.update(payload.id, normalizedPayload)
-      return
+      await apiRequest(`/fee-types/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+    } else {
+      await apiRequest('/fee-types', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
     }
 
-    expensesCrud.create(normalizedPayload)
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
   }
 
-  function recordPayment(payload) {
-    const allocations = payload.billDetailIds.map((billDetailId) => {
-      const detail = billingRecords.billDetails.find((item) => item.id === Number(billDetailId))
-      return {
-        monthlyBillId: detail.monthlyBillId,
-        monthlyBillDetailId: detail.id,
-        amountPaid: detail.remainingAmount,
-      }
+  async function saveExpenseCategory(payload) {
+    const body = {
+      name: payload.name,
+      description: payload.description || null,
+      is_active: payload.isActive ?? true,
+    }
+
+    if (payload.id) {
+      await apiRequest(`/expense-categories/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+    } else {
+      await apiRequest('/expense-categories', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    }
+
+    await reloadCoreData()
+  }
+
+  async function saveExpense(payload) {
+    const attachmentFilename = payload.attachment instanceof File
+      ? await uploadFile(payload.attachment)
+      : payload.attachment || null
+
+    const body = {
+      expense_category_id: Number(payload.expenseCategoryId),
+      expense_date: payload.expenseDate,
+      amount: Number(payload.amount),
+      description: payload.description || null,
+      attachment: attachmentFilename,
+    }
+
+    if (payload.id) {
+      await apiRequest(`/expenses/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+    } else {
+      await apiRequest('/expenses', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    }
+
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }
+
+  async function recordPayment(payload) {
+    const items = payload.billDetailIds
+      .map((billDetailId) => billingRecords.billDetails.find((item) => item.id === Number(billDetailId)))
+      .filter(Boolean)
+      .map((detail) => ({
+        monthly_bill_detail_id: detail.id,
+        amount_paid: detail.remainingAmount,
+      }))
+
+    await apiRequest('/custom/payments/record', {
+      method: 'POST',
+      body: JSON.stringify({
+        payment_date: payload.paymentDate,
+        payment_method: payload.paymentMethod,
+        notes: payload.notes || null,
+        items,
+      }),
     })
 
-    const firstDetail = billingRecords.billDetails.find(
-      (item) => item.id === Number(payload.billDetailIds[0]),
-    )
+    await reloadCoreData()
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }
 
-    setDb((current) => ({
-      ...current,
-      payments: [
-        ...current.payments,
-        {
-          id: Date.now(),
-          residentId: firstDetail.residentId,
-          houseId: firstDetail.houseId,
-          paymentDate: payload.paymentDate,
-          totalPaid: allocations.reduce((total, item) => total + item.amountPaid, 0),
-          paymentMethod: payload.paymentMethod,
-          notes: payload.notes,
-          createdBy: 'system-ui',
-          allocations,
-        },
-      ],
-    }))
+  async function handleLogin(credentials) {
+    setIsLoading(true)
+    setAuthError('')
+    setError('')
+
+    try {
+      const user = await login(credentials)
+      setCurrentUser(user)
+      setIsAuthenticated(true)
+      await reloadCoreData()
+      await reloadBillingData(initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
+      hasLoadedInitialData.current = true
+    } catch (loginError) {
+      setCurrentUser(null)
+      setIsAuthenticated(false)
+      setAuthError(loginError.message ?? 'Login gagal.')
+      throw loginError
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  async function handleLogout() {
+    setIsLoading(true)
+
+    try {
+      await logout()
+    } finally {
+      hasLoadedInitialData.current = false
+      setCurrentUser(null)
+      setIsAuthenticated(false)
+      setError('')
+      setAuthError('')
+      setBillingRecords({ monthlyBills: [], billDetails: [] })
+      setMonthlyFinanceSeries([])
+      setMonthlyDetail(createEmptyMonthlyDetail(initialPeriodRef.current.monthKey))
+      setDb({
+        users: [],
+        residents: [],
+        houses: [],
+        houseResidents: [],
+        feeTypes: [],
+        expenseCategories: [],
+        expenses: [],
+        payments: [],
+      })
+      setIsLoading(false)
+    }
   }
 
   function handleSelectedYear(nextYear) {
@@ -249,10 +505,15 @@ export function useCommunityAdminData() {
   return {
     activeAssignments,
     activePage,
+    authError,
     billingRecords,
+    currentUser,
     dashboardMetrics,
     db,
+    handleLogin,
+    handleLogout,
     houseHistories,
+    isAuthenticated,
     monthlyDetail,
     monthlyFinanceSeries,
     outstandingBillDetails,
@@ -262,11 +523,16 @@ export function useCommunityAdminData() {
     setSelectedMonthKey,
     setSelectedYear: handleSelectedYear,
     shellSummary,
+    saveFeeType,
     saveExpense,
     saveExpenseCategory,
     saveHouse,
     saveResident,
+    saveUser,
     assignResidentToHouse,
+    error,
+    isLoading,
     recordPayment,
+    vacateHouse,
   }
 }

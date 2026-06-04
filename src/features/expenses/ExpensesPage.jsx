@@ -12,7 +12,7 @@ export function ExpensesPage({ db, saveExpense }) {
     expenseDate: '2026-06-04',
     amount: '',
     description: '',
-    attachment: '',
+    attachment: null,
   })
 
   const monthlyTotal = useMemo(
@@ -38,15 +38,15 @@ export function ExpensesPage({ db, saveExpense }) {
 
   const selectedExpense = expenseRows.find((item) => item.id === selectedExpenseId) ?? null
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    saveExpense(expenseForm)
+    await saveExpense(expenseForm)
     setExpenseForm({
       expenseCategoryId: String(db.expenseCategories[0]?.id ?? ''),
       expenseDate: '2026-06-04',
       amount: '',
       description: '',
-      attachment: '',
+      attachment: null,
     })
     setMode('table')
   }
@@ -143,9 +143,15 @@ export function ExpensesPage({ db, saveExpense }) {
                 <span className="field__label">Lampiran</span>
                 <input
                   className="field-control"
-                  value={expenseForm.attachment}
-                  onChange={(event) => setExpenseForm((current) => ({ ...current, attachment: event.target.value }))}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                  onChange={(event) => setExpenseForm((current) => ({ ...current, attachment: event.target.files?.[0] ?? null }))}
                 />
+                <span className="field__hint">
+                  {expenseForm.attachment instanceof File
+                    ? expenseForm.attachment.name
+                    : 'Opsional. Akan di-upload ke backend jika dipilih.'}
+                </span>
               </label>
               <label className="field field--full">
                 <span className="field__label">Deskripsi</span>

@@ -1,5 +1,8 @@
 export const navigationItems = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'users', label: 'User' },
+  { id: 'feeTypes', label: 'Fee Type' },
+  { id: 'expenseCategories', label: 'Expense Category' },
   { id: 'residents', label: 'Penghuni' },
   { id: 'houses', label: 'Rumah' },
   { id: 'payments', label: 'Pembayaran' },

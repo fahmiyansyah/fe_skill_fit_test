@@ -27,6 +27,7 @@ export function HousesPage({
   houseHistories,
   outstandingBillDetails,
   saveHouse,
+  vacateHouse,
 }) {
   const [selectedHouseId, setSelectedHouseId] = useState(db.houses[0]?.id ?? null)
 
@@ -82,6 +83,7 @@ export function HousesPage({
 
         const history = houseHistories.filter((historyItem) => historyItem.houseId === item.id)
         const bills = billingRecords.monthlyBills.filter((bill) => bill.houseId === item.id).slice(0, 6)
+        const currentAssignment = activeAssignments.find((assignment) => assignment.houseId === item.id) ?? null
 
         return (
           <SectionCard title="Detail rumah" description="Mode view rumah beserta histori penghuni dan billing.">
@@ -94,7 +96,42 @@ export function HousesPage({
                 <DetailItem label="Outstanding" value={formatCurrency(item.outstanding)} />
               </div>
 
-              <AssignResidentForm houseId={item.id} residents={db.residents} onAssign={assignResidentToHouse} />
+              <SectionCard
+                title="Penentuan penghuni rumah"
+                description="Tentukan siapa yang menempati rumah ini atau kosongkan rumah saat penghuni pindah."
+                actions={
+                  currentAssignment ? (
+                    <button
+                      type="button"
+                      className="button button--subtle"
+                      onClick={() => vacateHouse({ houseId: item.id, endDate: new Date().toISOString().slice(0, 10) })}
+                    >
+                      Kosongkan rumah
+                    </button>
+                  ) : null
+                }
+              >
+                {currentAssignment ? (
+                  <div className="detail-grid">
+                    <DetailItem label="Penghuni saat ini" value={currentAssignment.residentName} />
+                    <DetailItem label="Mulai huni" value={formatDateLong(currentAssignment.startDate)} />
+                    <DetailItem
+                      label="Tipe penghuni"
+                      value={currentAssignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}
+                    />
+                  </div>
+                ) : (
+                  <div className="muted">Rumah ini belum punya penghuni aktif.</div>
+                )}
+
+                <AssignResidentForm
+                  houseId={item.id}
+                  residents={db.residents}
+                  activeAssignments={activeAssignments}
+                  currentResidentId={currentAssignment?.residentId ?? null}
+                  onAssign={assignResidentToHouse}
+                />
+              </SectionCard>
 
               <div className="grid-two">
                 <SectionCard title="Histori penghuni">
@@ -135,7 +172,7 @@ export function HousesPage({
   )
 }
 
-function AssignResidentForm({ houseId, onAssign, residents }) {
+function AssignResidentForm({ activeAssignments, currentResidentId, houseId, onAssign, residents }) {
   const [formValues, setFormValues] = useState({
     houseId: String(houseId),
     residentId: String(residents[0]?.id ?? ''),
@@ -143,9 +180,19 @@ function AssignResidentForm({ houseId, onAssign, residents }) {
     endDate: '',
   })
 
-  function handleSubmit(event) {
+  const selectableResidents = residents.filter((resident) => {
+    const activeAssignment = activeAssignments.find((item) => item.residentId === resident.id)
+
+    if (!activeAssignment) {
+      return true
+    }
+
+    return resident.id === currentResidentId
+  })
+
+  async function handleSubmit(event) {
     event.preventDefault()
-    onAssign({ ...formValues, houseId: String(houseId) })
+    await onAssign({ ...formValues, houseId: String(houseId) })
   }
 
   return (
@@ -159,7 +206,7 @@ function AssignResidentForm({ houseId, onAssign, residents }) {
               value={formValues.residentId}
               onChange={(event) => setFormValues((current) => ({ ...current, residentId: event.target.value }))}
             >
-              {residents.map((resident) => (
+              {selectableResidents.map((resident) => (
                 <option key={resident.id} value={resident.id}>
                   {resident.fullName}
                 </option>

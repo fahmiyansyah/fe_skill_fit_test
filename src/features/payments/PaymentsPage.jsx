@@ -50,13 +50,13 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
     )
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     if (selectedBillDetailIds.length === 0) {
       return
     }
 
-    recordPayment({
+    await recordPayment({
       ...paymentForm,
       billDetailIds: selectedBillDetailIds,
     })
@@ -169,9 +169,9 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
                       </div>
                       <input
                         type="checkbox"
-                        checked={selectedBillDetailIds.includes(String(item.id))}
-                        onChange={() => toggleBillDetail(item.id)}
-                      />
+                    checked={selectedBillDetailIds.includes(String(item.id))}
+                    onChange={() => toggleBillDetail(item.id)}
+                  />
                     </div>
                     <strong>{formatCurrency(item.remainingAmount)}</strong>
                   </label>

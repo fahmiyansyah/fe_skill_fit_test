@@ -19,8 +19,10 @@ const residentFields = [
   },
   {
     name: 'ktpPhoto',
-    label: 'Foto KTP URL',
-    placeholder: 'https://...',
+    label: 'File KTP',
+    type: 'file',
+    accept: '.jpg,.jpeg,.png,.webp,.gif,.pdf',
+    hint: 'Upload file KTP. Backend menyimpan nama file hasil upload.',
     fullWidth: true,
   },
   {

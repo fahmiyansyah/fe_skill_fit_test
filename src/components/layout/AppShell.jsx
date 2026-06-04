@@ -3,19 +3,21 @@ import { useMemo, useState } from 'react'
 export function AppShell({
   activePage,
   children,
+  currentUser,
   navigationItems,
   onNavigate,
+  onLogout,
   summary,
 }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
-const activeItem = useMemo(
-  () => navigationItems.find((item) => item.id === activePage),
-  [activePage, navigationItems],
-)
+  const activeItem = useMemo(
+    () => navigationItems.find((item) => item.id === activePage),
+    [activePage, navigationItems],
+  )
 
-function getNavIcon(label) {
-  return label.slice(0, 1).toUpperCase()
-}
+  function getNavIcon(label) {
+    return label.slice(0, 1).toUpperCase()
+  }
 
   return (
     <div className={`app-shell ${isSidebarOpen ? '' : 'is-sidebar-collapsed'}`}>
@@ -64,8 +66,12 @@ function getNavIcon(label) {
             <h2 className="topbar__title">{activeItem?.label}</h2>
           </div>
           <div className="topbar__meta">
+            {currentUser ? <span className="chip">{currentUser.name}</span> : null}
             <span className="chip">Rumah aktif {summary.occupiedHouses}</span>
             <span className="chip">{summary.cashBalance}</span>
+            <button type="button" className="button button--subtle" onClick={onLogout}>
+              Logout
+            </button>
           </div>
         </header>
 

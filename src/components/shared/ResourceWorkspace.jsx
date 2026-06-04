@@ -130,8 +130,8 @@ export function ResourceWorkspace({
               fields={fields}
               createEmptyValue={createEmptyValue}
               selectedItem={null}
-              onSave={(value) => {
-                onSave(value)
+              onSave={async (value) => {
+                await onSave(value)
                 handleBack()
               }}
             />
@@ -149,8 +149,8 @@ export function ResourceWorkspace({
               fields={fields}
               createEmptyValue={createEmptyValue}
               selectedItem={selectedItem}
-              onSave={(value) => {
-                onSave(value)
+              onSave={async (value) => {
+                await onSave(value)
                 handleBack()
               }}
             />
@@ -176,9 +176,9 @@ function ResourceForm({ createEmptyValue, fields, onSave, selectedItem }) {
     setFormValues((current) => ({ ...current, [name]: value }))
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    onSave(formValues)
+    await onSave(formValues)
   }
 
   return (
