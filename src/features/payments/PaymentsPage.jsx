@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
+import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { MetricCard } from '../../components/ui/MetricCard'
 import { SectionCard } from '../../components/ui/SectionCard'
-import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
 
 export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
+  const [mode, setMode] = useState('table')
+  const [selectedPaymentId, setSelectedPaymentId] = useState(db.payments[0]?.id ?? null)
   const [selectedResidentId, setSelectedResidentId] = useState(String(outstandingBillDetails[0]?.residentId ?? ''))
   const [selectedBillDetailIds, setSelectedBillDetailIds] = useState([])
   const [paymentForm, setPaymentForm] = useState({
@@ -14,11 +15,26 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
     notes: '',
   })
 
-  const residentOutstandingItems = useMemo(
+  const paymentRows = useMemo(
     () =>
-      outstandingBillDetails.filter(
-        (item) => String(item.residentId) === selectedResidentId,
-      ),
+      db.payments
+        .slice()
+        .sort((left, right) => right.paymentDate.localeCompare(left.paymentDate))
+        .map((payment) => {
+          const resident = db.residents.find((item) => item.id === payment.residentId)
+          const house = db.houses.find((item) => item.id === payment.houseId)
+          return {
+            ...payment,
+            residentName: resident?.fullName ?? '-',
+            houseNumber: house?.houseNumber ?? '-',
+          }
+        }),
+    [db.houses, db.payments, db.residents],
+  )
+
+  const selectedPayment = paymentRows.find((item) => item.id === selectedPaymentId) ?? null
+  const residentOutstandingItems = useMemo(
+    () => outstandingBillDetails.filter((item) => String(item.residentId) === selectedResidentId),
     [outstandingBillDetails, selectedResidentId],
   )
 
@@ -46,6 +62,7 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
     })
     setSelectedBillDetailIds([])
     setPaymentForm({ paymentDate: '2026-06-04', paymentMethod: 'Transfer', notes: '' })
+    setMode('table')
   }
 
   return (
@@ -53,73 +70,63 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
       <section className="section-card">
         <div className="section-card__header">
           <div>
-            <h2 className="section-card__title">Kelola pembayaran iuran</h2>
-            <p className="section-card__description">
-              Form ini mendukung pelunasan beberapa detail tagihan sekaligus, jadi skenario bayar beberapa bulan tetap
-              bisa diwakili.
-            </p>
+            <h2 className="section-card__title">Pembayaran</h2>
+            <p className="section-card__description">Landing fitur menampilkan tabel transaksi pembayaran.</p>
+          </div>
+          <div className="toolbar__actions">
+            {mode !== 'table' ? (
+              <button type="button" className="button button--subtle" onClick={() => setMode('table')}>
+                Kembali
+              </button>
+            ) : null}
+            <button type="button" className="button button--primary" onClick={() => setMode('create')}>
+              Tambah
+            </button>
           </div>
         </div>
       </section>
 
-      <div className="grid-three">
-        <MetricCard label="Total pembayaran tercatat" value={db.payments.length} />
-        <MetricCard label="Outstanding saat ini" value={formatCurrency(outstandingBillDetails.reduce((total, item) => total + item.remainingAmount, 0))} />
-        <MetricCard label="Target pembayaran dipilih" value={formatCurrency(selectedTotal)} />
-      </div>
-
-      <div className="grid-two">
-        <SectionCard title="Pilih tagihan" description="Checklist detail tagihan yang dibayar pada transaksi ini.">
-          <div className="stack">
-            <label className="field">
-              <span className="field__label">Pilih penghuni</span>
-              <select
-                className="select-control"
-                value={selectedResidentId}
-                onChange={(event) => {
-                  setSelectedResidentId(event.target.value)
-                  setSelectedBillDetailIds([])
-                }}
-              >
-                {[...new Map(outstandingBillDetails.map((item) => [item.residentId, item])).values()].map((item) => (
-                  <option key={item.residentId} value={item.residentId}>
-                    {item.residentName} - {item.houseNumber}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {residentOutstandingItems.length > 0 ? (
-              <div className="list">
-                {residentOutstandingItems.map((item) => (
-                  <label key={item.id} className="list-item">
-                    <div className="split-line">
-                      <div>
-                        <h3 className="list-item__title">{item.billLabel}</h3>
-                        <div className="list-item__meta">{item.feeTypeName} · {item.houseNumber}</div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={selectedBillDetailIds.includes(String(item.id))}
-                        onChange={() => toggleBillDetail(item.id)}
-                      />
-                    </div>
-                    <div className="split-line">
-                      <StatusBadge status={item.status}>{item.statusLabel}</StatusBadge>
-                      <strong>{formatCurrency(item.remainingAmount)}</strong>
-                    </div>
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <EmptyState title="Tidak ada outstanding" description="Penghuni ini sudah lunas untuk seluruh tagihan aktif." />
-            )}
-          </div>
+      {mode === 'table' ? (
+        <SectionCard title="Daftar pembayaran">
+          <DataTable
+            columns={[
+              { key: 'paymentDate', label: 'Tanggal', render: (row) => formatDateLong(row.paymentDate) },
+              { key: 'houseNumber', label: 'Rumah' },
+              { key: 'residentName', label: 'Penghuni' },
+              { key: 'paymentMethod', label: 'Metode' },
+              { key: 'totalPaid', label: 'Total', render: (row) => formatCurrency(row.totalPaid) },
+            ]}
+            rows={paymentRows}
+            selectedId={selectedPaymentId}
+            onRowClick={(row) => {
+              setSelectedPaymentId(row.id)
+              setMode('view')
+            }}
+          />
         </SectionCard>
+      ) : null}
 
-        <SectionCard title="Buat transaksi pembayaran" description="Nanti payload ini bisa dikirim ke endpoint payment custom.">
+      {mode === 'create' ? (
+        <SectionCard title="Tambah pembayaran" description="Mode create pembayaran dalam file yang sama.">
           <form className="stack" onSubmit={handleSubmit}>
             <div className="form-grid">
+              <label className="field">
+                <span className="field__label">Penghuni</span>
+                <select
+                  className="select-control"
+                  value={selectedResidentId}
+                  onChange={(event) => {
+                    setSelectedResidentId(event.target.value)
+                    setSelectedBillDetailIds([])
+                  }}
+                >
+                  {[...new Map(outstandingBillDetails.map((item) => [item.residentId, item])).values()].map((item) => (
+                    <option key={item.residentId} value={item.residentId}>
+                      {item.residentName} - {item.houseNumber}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="field">
                 <span className="field__label">Tanggal bayar</span>
                 <input
@@ -150,41 +157,72 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
                 />
               </label>
             </div>
+
+            <div className="list">
+              {residentOutstandingItems.length > 0 ? (
+                residentOutstandingItems.map((item) => (
+                  <label key={item.id} className="list-item">
+                    <div className="split-line">
+                      <div>
+                        <h3 className="list-item__title">{item.billLabel}</h3>
+                        <div className="list-item__meta">{item.feeTypeName} · {item.houseNumber}</div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={selectedBillDetailIds.includes(String(item.id))}
+                        onChange={() => toggleBillDetail(item.id)}
+                      />
+                    </div>
+                    <strong>{formatCurrency(item.remainingAmount)}</strong>
+                  </label>
+                ))
+              ) : (
+                <EmptyState title="Tidak ada outstanding" description="Penghuni ini sudah lunas." />
+              )}
+            </div>
+
             <div className="chip-row">
-              <span className="chip">Total dibayar: <strong>{formatCurrency(selectedTotal)}</strong></span>
-              <button type="submit" className="button button--primary">Catat pembayaran</button>
+              <span className="chip">Total {formatCurrency(selectedTotal)}</span>
+              <button type="submit" className="button button--primary">Simpan</button>
             </div>
           </form>
         </SectionCard>
-      </div>
+      ) : null}
 
-      <SectionCard title="Riwayat pembayaran" description="Data transaksi terbaru dengan alokasi ke monthly bill detail.">
-        <div className="timeline">
-          {db.payments
-            .slice()
-            .sort((left, right) => right.paymentDate.localeCompare(left.paymentDate))
-            .map((payment) => {
-              const resident = db.residents.find((item) => item.id === payment.residentId)
-              const house = db.houses.find((item) => item.id === payment.houseId)
-              return (
-                <article key={payment.id} className="timeline__item">
+      {mode === 'view' && selectedPayment ? (
+        <SectionCard title="Detail pembayaran" description="Mode view transaksi pembayaran.">
+          <div className="detail-grid">
+            <DetailItem label="Tanggal" value={formatDateLong(selectedPayment.paymentDate)} />
+            <DetailItem label="Rumah" value={selectedPayment.houseNumber} />
+            <DetailItem label="Penghuni" value={selectedPayment.residentName} />
+            <DetailItem label="Metode" value={selectedPayment.paymentMethod} />
+            <DetailItem label="Total" value={formatCurrency(selectedPayment.totalPaid)} />
+            <DetailItem label="Catatan" value={selectedPayment.notes || '-'} />
+          </div>
+          <div className="stack">
+            <h3 className="section-card__title section-card__title--small">Alokasi pembayaran</h3>
+            <div className="list">
+              {selectedPayment.allocations.map((allocation, index) => (
+                <article key={`${selectedPayment.id}-${index}`} className="list-item">
                   <div className="split-line">
-                    <div>
-                      <strong>{house?.houseNumber} - {resident?.fullName}</strong>
-                      <div className="muted">
-                        {formatDateLong(payment.paymentDate)} via {payment.paymentMethod}
-                      </div>
-                    </div>
-                    <strong>{formatCurrency(payment.totalPaid)}</strong>
-                  </div>
-                  <div className="muted">
-                    {payment.allocations.length} detail tagihan · {payment.notes || 'Tanpa catatan'}
+                    <span>Detail #{allocation.monthlyBillDetailId}</span>
+                    <strong>{formatCurrency(allocation.amountPaid)}</strong>
                   </div>
                 </article>
-              )
-            })}
-        </div>
-      </SectionCard>
+              ))}
+            </div>
+          </div>
+        </SectionCard>
+      ) : null}
+    </div>
+  )
+}
+
+function DetailItem({ label, value }) {
+  return (
+    <div className="detail-item">
+      <span className="detail-item__label">{label}</span>
+      <strong className="detail-item__value">{value}</strong>
     </div>
   )
 }

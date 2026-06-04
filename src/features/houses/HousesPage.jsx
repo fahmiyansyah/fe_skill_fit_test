@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
-import { EmptyState } from '../../components/ui/EmptyState'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
@@ -30,12 +29,6 @@ export function HousesPage({
   saveHouse,
 }) {
   const [selectedHouseId, setSelectedHouseId] = useState(db.houses[0]?.id ?? null)
-  const [assignmentForm, setAssignmentForm] = useState({
-    houseId: String(selectedHouseId ?? ''),
-    residentId: String(db.residents[0]?.id ?? ''),
-    startDate: '2026-06-04',
-    endDate: '',
-  })
 
   const enrichedHouses = useMemo(
     () =>
@@ -70,134 +63,132 @@ export function HousesPage({
     { key: 'outstanding', label: 'Outstanding', render: (row) => formatCurrency(row.outstanding) },
   ]
 
-  function handleAssign(event) {
-    event.preventDefault()
-    assignResidentToHouse(assignmentForm)
-  }
-
   return (
-    <div className="page">
-      <ResourceWorkspace
-        title="Manajemen rumah"
-        description="Rumah dapat diedit, dipetakan ke penghuni, dan dilihat histori hunian maupun billing-nya."
-        items={enrichedHouses}
-        fields={houseFields}
-        columns={houseColumns}
-        selectedId={selectedHouseId}
-        setSelectedId={(houseId) => {
-          setSelectedHouseId(houseId)
-          setAssignmentForm((current) => ({ ...current, houseId: String(houseId ?? '') }))
-        }}
-        searchKeys={['houseNumber', 'address', 'occupantName']}
-        createEmptyValue={() => ({ houseNumber: '', address: '', occupancyStatus: 'vacant' })}
-        onSave={saveHouse}
-        renderDetails={(house) => {
-          if (!house) {
-            return <EmptyState title="Pilih rumah" description="Detail penghuni, histori, dan billing akan tampil di sini." />
-          }
+    <ResourceWorkspace
+      title="Rumah"
+      description="Landing fitur fokus pada tabel rumah. Detail, create, dan edit masuk ke mode lain."
+      items={enrichedHouses}
+      fields={houseFields}
+      columns={houseColumns}
+      selectedId={selectedHouseId}
+      setSelectedId={setSelectedHouseId}
+      searchKeys={['houseNumber', 'address', 'occupantName']}
+      createEmptyValue={() => ({ houseNumber: '', address: '', occupancyStatus: 'vacant' })}
+      onSave={saveHouse}
+      renderView={({ item }) => {
+        if (!item) {
+          return null
+        }
 
-          const history = houseHistories.filter((item) => item.houseId === house.id)
-          const bills = billingRecords.monthlyBills.filter((item) => item.houseId === house.id).slice(0, 6)
+        const history = houseHistories.filter((historyItem) => historyItem.houseId === item.id)
+        const bills = billingRecords.monthlyBills.filter((bill) => bill.houseId === item.id).slice(0, 6)
 
-          return (
-            <>
-              <SectionCard title="Assign penghuni" description="Historical assignment akan bertambah setiap kali data disimpan.">
-                <form className="stack" onSubmit={handleAssign}>
-                  <div className="form-grid">
-                    <label className="field">
-                      <span className="field__label">Penghuni</span>
-                      <select
-                        className="select-control"
-                        value={assignmentForm.residentId}
-                        onChange={(event) =>
-                          setAssignmentForm((current) => ({ ...current, residentId: event.target.value }))
-                        }
-                      >
-                        {db.residents.map((resident) => (
-                          <option key={resident.id} value={resident.id}>
-                            {resident.fullName}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span className="field__label">Mulai huni</span>
-                      <input
-                        className="field-control"
-                        type="date"
-                        value={assignmentForm.startDate}
-                        onChange={(event) =>
-                          setAssignmentForm((current) => ({ ...current, startDate: event.target.value }))
-                        }
-                      />
-                    </label>
-                    <label className="field field--full">
-                      <span className="field__label">Tanggal selesai</span>
-                      <input
-                        className="field-control"
-                        type="date"
-                        value={assignmentForm.endDate}
-                        onChange={(event) =>
-                          setAssignmentForm((current) => ({ ...current, endDate: event.target.value }))
-                        }
-                      />
-                    </label>
-                  </div>
-                  <button type="submit" className="button button--primary">Simpan assignment</button>
-                </form>
-              </SectionCard>
+        return (
+          <SectionCard title="Detail rumah" description="Mode view rumah beserta histori penghuni dan billing.">
+            <div className="stack">
+              <div className="detail-grid">
+                <DetailItem label="Nomor rumah" value={item.houseNumber} />
+                <DetailItem label="Alamat" value={item.address} />
+                <DetailItem label="Status" value={item.occupancyStatus === 'occupied' ? 'Dihuni' : 'Kosong'} />
+                <DetailItem label="Penghuni aktif" value={item.occupantName} />
+                <DetailItem label="Outstanding" value={formatCurrency(item.outstanding)} />
+              </div>
 
-              <SectionCard title="Historical penghuni" description="Riwayat siapa saja yang pernah tinggal di rumah ini.">
-                {history.length > 0 ? (
+              <AssignResidentForm houseId={item.id} residents={db.residents} onAssign={assignResidentToHouse} />
+
+              <div className="grid-two">
+                <SectionCard title="Histori penghuni">
                   <div className="timeline">
-                    {history.map((item) => (
-                      <article key={item.id} className="timeline__item">
-                        <strong>{item.residentName}</strong>
+                    {history.map((historyItem) => (
+                      <article key={historyItem.id} className="timeline__item">
+                        <strong>{historyItem.residentName}</strong>
                         <div className="muted">
-                          {formatDateLong(item.startDate)} sampai {item.endDate ? formatDateLong(item.endDate) : 'sekarang'}
+                          {formatDateLong(historyItem.startDate)} sampai {historyItem.endDate ? formatDateLong(historyItem.endDate) : 'sekarang'}
                         </div>
-                        <StatusBadge status={item.isActive ? 'active' : 'inactive'}>
-                          {item.isActive ? 'Aktif' : 'Selesai'}
-                        </StatusBadge>
                       </article>
                     ))}
                   </div>
-                ) : (
-                  <EmptyState title="Belum ada histori" description="Assignment penghuni akan menambah historical rumah ini." />
-                )}
-              </SectionCard>
+                </SectionCard>
 
-              <SectionCard title="Riwayat billing rumah" description="Preview tagihan bulanan yang di-generate dari assignment aktif.">
-                {bills.length > 0 ? (
+                <SectionCard title="Billing rumah">
                   <div className="list">
                     {bills.map((bill) => (
                       <article key={bill.id} className="list-item">
                         <div className="split-line">
                           <div>
-                            <h3 className="list-item__title">{bill.residentName}</h3>
-                            <div className="list-item__meta">{bill.billLabel}</div>
+                            <h3 className="list-item__title">{bill.billLabel}</h3>
+                            <div className="list-item__meta">{bill.residentName}</div>
                           </div>
                           <StatusBadge status={bill.status}>{bill.statusLabel}</StatusBadge>
                         </div>
-                        <div className="split-line">
-                          <span>Total tagihan</span>
-                          <strong>{formatCurrency(bill.totalAmount)}</strong>
-                        </div>
-                        <div className="split-line">
-                          <span>Sisa tagihan</span>
-                          <strong>{formatCurrency(bill.remainingAmount)}</strong>
-                        </div>
+                        <strong>{formatCurrency(bill.remainingAmount)}</strong>
                       </article>
                     ))}
                   </div>
-                ) : (
-                  <EmptyState title="Belum ada billing" description="Billing akan muncul jika rumah memiliki penghuni pada tahun aktif." />
-                )}
-              </SectionCard>
-            </>
-          )
-        }}
-      />
+                </SectionCard>
+              </div>
+            </div>
+          </SectionCard>
+        )
+      }}
+    />
+  )
+}
+
+function AssignResidentForm({ houseId, onAssign, residents }) {
+  const [formValues, setFormValues] = useState({
+    houseId: String(houseId),
+    residentId: String(residents[0]?.id ?? ''),
+    startDate: '2026-06-04',
+    endDate: '',
+  })
+
+  function handleSubmit(event) {
+    event.preventDefault()
+    onAssign({ ...formValues, houseId: String(houseId) })
+  }
+
+  return (
+    <SectionCard title="Assign penghuni">
+      <form className="stack" onSubmit={handleSubmit}>
+        <div className="form-grid">
+          <label className="field">
+            <span className="field__label">Penghuni</span>
+            <select
+              className="select-control"
+              value={formValues.residentId}
+              onChange={(event) => setFormValues((current) => ({ ...current, residentId: event.target.value }))}
+            >
+              {residents.map((resident) => (
+                <option key={resident.id} value={resident.id}>
+                  {resident.fullName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field__label">Mulai huni</span>
+            <input
+              className="field-control"
+              type="date"
+              value={formValues.startDate}
+              onChange={(event) => setFormValues((current) => ({ ...current, startDate: event.target.value }))}
+            />
+          </label>
+        </div>
+        <button type="submit" className="button button--primary">
+          Simpan assignment
+        </button>
+      </form>
+    </SectionCard>
+  )
+}
+
+function DetailItem({ label, value }) {
+  return (
+    <div className="detail-item">
+      <span className="detail-item__label">{label}</span>
+      <strong className="detail-item__value">{value}</strong>
     </div>
   )
 }

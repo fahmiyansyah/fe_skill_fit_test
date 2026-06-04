@@ -1,3 +1,5 @@
+import { useMemo, useState } from 'react'
+
 export function AppShell({
   activePage,
   children,
@@ -5,15 +7,39 @@ export function AppShell({
   onNavigate,
   summary,
 }) {
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+const activeItem = useMemo(
+  () => navigationItems.find((item) => item.id === activePage),
+  [activePage, navigationItems],
+)
+
+function getNavIcon(label) {
+  return label.slice(0, 1).toUpperCase()
+}
+
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className={`app-shell ${isSidebarOpen ? '' : 'is-sidebar-collapsed'}`}>
+      <aside className={`sidebar ${isSidebarOpen ? '' : 'is-collapsed'}`}>
         <div className="sidebar__brand">
-          <span className="sidebar__eyebrow">RT Management Suite</span>
-          <h1 className="sidebar__title">Komplek Elite Dashboard</h1>
-          <p className="sidebar__subtitle">
-            Setup FE modular untuk administrasi warga, iuran, dan pengeluaran.
-          </p>
+          <button
+            type="button"
+            className="sidebar__toggle"
+            onClick={() => setIsSidebarOpen((current) => !current)}
+            aria-label={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+          >
+            <span></span>
+            <span></span>
+            <span></span>
+          </button>
+
+          {isSidebarOpen ? (
+            <>
+              <span className="sidebar__eyebrow">RT Admin</span>
+              <h1 className="sidebar__title">Komplek Elite</h1>
+            </>
+          ) : (
+            <span className="sidebar__eyebrow">RT</span>
+          )}
         </div>
 
         <nav className="sidebar__nav" aria-label="Main navigation">
@@ -24,29 +50,27 @@ export function AppShell({
               className={`sidebar__nav-button ${activePage === item.id ? 'is-active' : ''}`}
               onClick={() => onNavigate(item.id)}
             >
+              <span className="sidebar__nav-icon">{getNavIcon(item.label)}</span>
               <span className="sidebar__nav-label">{item.label}</span>
-              <span className="sidebar__nav-note">{item.description}</span>
             </button>
           ))}
         </nav>
-
-        <div className="sidebar__summary">
-          <div className="sidebar__summary-card">
-            Rumah aktif
-            <strong>{summary.occupiedHouses} unit</strong>
-          </div>
-          <div className="sidebar__summary-card">
-            Warga terdaftar
-            <strong>{summary.totalResidents} orang</strong>
-          </div>
-          <div className="sidebar__summary-card">
-            Saldo berjalan {summary.activeYear}
-            <strong>{summary.cashBalance}</strong>
-          </div>
-        </div>
       </aside>
 
-      <main className="app-main">{children}</main>
+      <main className="app-main">
+        <header className="topbar">
+          <div>
+            <div className="topbar__eyebrow">Administrasi RT</div>
+            <h2 className="topbar__title">{activeItem?.label}</h2>
+          </div>
+          <div className="topbar__meta">
+            <span className="chip">Rumah aktif {summary.occupiedHouses}</span>
+            <span className="chip">{summary.cashBalance}</span>
+          </div>
+        </header>
+
+        {children}
+      </main>
     </div>
   )
 }

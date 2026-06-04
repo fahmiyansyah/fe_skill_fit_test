@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
-import { EmptyState } from '../../components/ui/EmptyState'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatDateLong } from '../../lib/formatters'
@@ -23,7 +22,6 @@ const residentFields = [
     label: 'Foto KTP URL',
     placeholder: 'https://...',
     fullWidth: true,
-    hint: 'Sementara pakai URL agar setup FE bisa langsung jalan.',
   },
   {
     name: 'isMarried',
@@ -66,21 +64,12 @@ export function ResidentsPage({ db, houseHistories, saveResident }) {
       ),
     },
     { key: 'activeHouseNumber', label: 'Rumah aktif' },
-    {
-      key: 'isMarried',
-      label: 'Menikah',
-      render: (row) => (
-        <StatusBadge status={row.isMarried ? 'married' : 'inactive'}>
-          {row.isMarried ? 'Sudah' : 'Belum'}
-        </StatusBadge>
-      ),
-    },
   ]
 
   return (
     <ResourceWorkspace
-      title="Manajemen penghuni"
-      description="Master penghuni dibuat reusable agar mudah dipetakan ke rumah, billing, dan pembayaran."
+      title="Penghuni"
+      description="Landing fitur hanya memuat tabel. Create, edit, dan view dibuka dalam mode halaman yang sama."
       items={enrichedResidents}
       fields={residentFields}
       columns={residentColumns}
@@ -95,51 +84,54 @@ export function ResidentsPage({ db, houseHistories, saveResident }) {
         isMarried: false,
       })}
       onSave={saveResident}
-      renderDetails={(resident) => {
-        if (!resident) {
-          return (
-            <EmptyState
-              title="Pilih penghuni"
-              description="Preview KTP dan histori tinggal akan tampil ketika sebuah baris dipilih."
-            />
-          )
+      renderView={({ item }) => {
+        if (!item) {
+          return null
         }
 
-        const residentHistory = houseHistories.filter((item) => item.residentId === resident.id)
+        const residentHistory = houseHistories.filter((history) => history.residentId === item.id)
 
         return (
-          <>
-            <SectionCard title="Preview identitas" description="Bisa diganti upload object storage saat backend tersedia.">
-              <div className="photo-card">
-                <img src={resident.ktpPhoto} alt={`KTP ${resident.fullName}`} />
-                <div className="chip-row">
-                  <span className="chip">{resident.phoneNumber}</span>
-                  <span className="chip">
-                    {resident.residentStatus === 'permanent' ? 'Penghuni tetap' : 'Penghuni kontrak'}
-                  </span>
-                </div>
+          <SectionCard title="Detail penghuni" description="Mode view untuk data penghuni.">
+            <div className="stack">
+              <div className="detail-grid">
+                <DetailItem label="Nama" value={item.fullName} />
+                <DetailItem label="Telepon" value={item.phoneNumber} />
+                <DetailItem
+                  label="Status"
+                  value={item.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}
+                />
+                <DetailItem label="Menikah" value={item.isMarried ? 'Sudah' : 'Belum'} />
+                <DetailItem label="Rumah aktif" value={item.activeHouseNumber} />
+                <DetailItem label="Foto KTP" value={item.ktpPhoto} />
               </div>
-            </SectionCard>
 
-            <SectionCard title="Riwayat rumah" description="Historical relasi penghuni-rumah mengacu ke tabel `house_residents`.">
-              {residentHistory.length > 0 ? (
+              <div className="stack">
+                <h3 className="section-card__title section-card__title--small">Riwayat rumah</h3>
                 <div className="timeline">
-                  {residentHistory.map((item) => (
-                    <article key={item.id} className="timeline__item">
-                      <strong>{item.houseNumber}</strong>
+                  {residentHistory.map((history) => (
+                    <article key={history.id} className="timeline__item">
+                      <strong>{history.houseNumber}</strong>
                       <div className="muted">
-                        {formatDateLong(item.startDate)} sampai {item.endDate ? formatDateLong(item.endDate) : 'sekarang'}
+                        {formatDateLong(history.startDate)} sampai {history.endDate ? formatDateLong(history.endDate) : 'sekarang'}
                       </div>
                     </article>
                   ))}
                 </div>
-              ) : (
-                <EmptyState title="Belum ada histori rumah" description="Penghuni ini belum pernah di-assign ke rumah." />
-              )}
-            </SectionCard>
-          </>
+              </div>
+            </div>
+          </SectionCard>
         )
       }}
     />
+  )
+}
+
+function DetailItem({ label, value }) {
+  return (
+    <div className="detail-item">
+      <span className="detail-item__label">{label}</span>
+      <strong className="detail-item__value">{value}</strong>
+    </div>
   )
 }

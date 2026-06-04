@@ -26,13 +26,16 @@ export function ResourceWorkspace({
   fields,
   items,
   onSave,
-  renderDetails,
+  renderCreate,
+  renderEdit,
+  renderView,
   searchKeys,
   selectedId,
   setSelectedId,
   title,
 }) {
   const [query, setQuery] = useState('')
+  const [mode, setMode] = useState('table')
   const selectedItem = items.find((item) => item.id === selectedId) ?? null
 
   const filteredItems = useMemo(() => {
@@ -46,6 +49,26 @@ export function ResourceWorkspace({
     )
   }, [items, query, searchKeys])
 
+  function handleCreate() {
+    setSelectedId(null)
+    setMode('create')
+  }
+
+  function handleView(item) {
+    setSelectedId(item.id)
+    setMode('view')
+  }
+
+  function handleEdit() {
+    if (selectedItem) {
+      setMode('edit')
+    }
+  }
+
+  function handleBack() {
+    setMode('table')
+  }
+
   return (
     <div className="page">
       <section className="section-card">
@@ -54,21 +77,26 @@ export function ResourceWorkspace({
             <h2 className="section-card__title">{title}</h2>
             <p className="section-card__description">{description}</p>
           </div>
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={() => setSelectedId(null)}
-          >
-            Tambah baru
-          </button>
+          <div className="toolbar__actions">
+            {mode === 'view' && selectedItem ? (
+              <button type="button" className="button button--ghost" onClick={handleEdit}>
+                Edit
+              </button>
+            ) : null}
+            {mode !== 'table' ? (
+              <button type="button" className="button button--subtle" onClick={handleBack}>
+                Kembali
+              </button>
+            ) : null}
+            <button type="button" className="button button--primary" onClick={handleCreate}>
+              Tambah
+            </button>
+          </div>
         </div>
       </section>
 
-      <div className="resource-layout">
-        <SectionCard
-          title="Daftar data"
-          description="Tabel reusable ini siap dipakai ulang untuk resource lain."
-        >
+      {mode === 'table' ? (
+        <SectionCard title="Daftar data" description="Landing fitur menampilkan tabel utama.">
           <div className="toolbar">
             <input
               className="search-input"
@@ -84,30 +112,57 @@ export function ResourceWorkspace({
               columns={columns}
               rows={filteredItems}
               selectedId={selectedId}
-              onRowClick={(row) => setSelectedId(row.id)}
+              onRowClick={handleView}
             />
           ) : (
-            <EmptyState title="Data belum ada" description="Tambahkan data pertama dari panel kanan." />
+            <EmptyState title="Data belum ada" description="Tambahkan data pertama dari mode create." />
           )}
         </SectionCard>
+      ) : null}
 
-        <div className="resource-stack">
-          <SectionCard
-            title={selectedItem ? 'Edit data' : 'Tambah data'}
-            description="Form renderer berbasis konfigurasi field."
-          >
+      {mode === 'create' ? (
+        renderCreate ? (
+          renderCreate({ onBack: handleBack, onSave })
+        ) : (
+          <SectionCard title="Tambah data" description="Mode create dalam file yang sama.">
             <ResourceForm
-              key={selectedItem?.id ?? 'new'}
+              key="create"
+              fields={fields}
+              createEmptyValue={createEmptyValue}
+              selectedItem={null}
+              onSave={(value) => {
+                onSave(value)
+                handleBack()
+              }}
+            />
+          </SectionCard>
+        )
+      ) : null}
+
+      {mode === 'edit' ? (
+        renderEdit && selectedItem ? (
+          renderEdit({ item: selectedItem, onBack: handleBack, onSave })
+        ) : (
+          <SectionCard title="Edit data" description="Mode edit dalam file yang sama.">
+            <ResourceForm
+              key={selectedItem?.id ?? 'edit'}
               fields={fields}
               createEmptyValue={createEmptyValue}
               selectedItem={selectedItem}
-              onSave={onSave}
+              onSave={(value) => {
+                onSave(value)
+                handleBack()
+              }}
             />
           </SectionCard>
+        )
+      ) : null}
 
-          {renderDetails?.(selectedItem)}
-        </div>
-      </div>
+      {mode === 'view' ? (
+        renderView?.({ item: selectedItem, onBack: handleBack, onEdit: handleEdit }) ?? (
+          <EmptyState title="Data tidak ditemukan" description="Pilih ulang data dari tabel." />
+        )
+      ) : null}
     </div>
   )
 }
@@ -124,9 +179,6 @@ function ResourceForm({ createEmptyValue, fields, onSave, selectedItem }) {
   function handleSubmit(event) {
     event.preventDefault()
     onSave(formValues)
-    if (!formValues.id) {
-      setFormValues(buildInitialForm(fields, createEmptyValue, null))
-    }
   }
 
   return (
@@ -145,13 +197,6 @@ function ResourceForm({ createEmptyValue, fields, onSave, selectedItem }) {
       <div className="chip-row">
         <button type="submit" className="button button--primary">
           Simpan
-        </button>
-        <button
-          type="button"
-          className="button button--subtle"
-          onClick={() => setFormValues(buildInitialForm(fields, createEmptyValue, selectedItem))}
-        >
-          Reset
         </button>
       </div>
     </form>
