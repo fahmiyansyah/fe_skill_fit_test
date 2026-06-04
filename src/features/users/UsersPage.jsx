@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
+import { normalizeUser } from '../../lib/api/communityTransforms'
+import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
 const userFields = [
   { name: 'id', type: 'hidden' },
@@ -26,21 +28,30 @@ const userFields = [
   },
 ]
 
-export function UsersPage({ db, saveUser }) {
-  const [selectedUserId, setSelectedUserId] = useState(db.users[0]?.id ?? null)
+export function UsersPage({ dataVersion, saveUser }) {
+  const [selectedUserId, setSelectedUserId] = useState(null)
+  const usersTable = usePaginatedCollection({
+    endpoint: '/users',
+    initialSortBy: 'name',
+    initialSortDirection: 'asc',
+    mapItem: normalizeUser,
+    refreshKey: dataVersion,
+  })
 
   return (
     <ResourceWorkspace
       title="Master User"
       description="Kelola akun admin dan bendahara yang dapat mengakses aplikasi."
-      items={db.users}
+      items={usersTable.rows}
+      isTableLoading={usersTable.isLoading}
       fields={userFields}
       columns={[
-        { key: 'name', label: 'Nama' },
-        { key: 'email', label: 'Email' },
+        { key: 'name', label: 'Nama', sortKey: 'name' },
+        { key: 'email', label: 'Email', sortKey: 'email' },
         {
           key: 'role',
           label: 'Role',
+          sortKey: 'role',
           render: (row) => (
             <StatusBadge status={row.role}>
               {row.role === 'admin' ? 'Admin' : 'Bendahara'}
@@ -48,9 +59,22 @@ export function UsersPage({ db, saveUser }) {
           ),
         },
       ]}
+      onSearchChange={usersTable.setSearch}
       selectedId={selectedUserId}
       setSelectedId={setSelectedUserId}
-      searchKeys={['name', 'email', 'role']}
+      onSort={usersTable.handleSort}
+      pagination={{
+        currentPage: usersTable.meta.currentPage,
+        lastPage: usersTable.meta.lastPage,
+        perPage: usersTable.meta.perPage,
+        total: usersTable.meta.total,
+        onPageChange: usersTable.setPage,
+        onPerPageChange: usersTable.setPerPage,
+      }}
+      searchValue={usersTable.search}
+      sortBy={usersTable.sortBy}
+      sortDirection={usersTable.sortDirection}
+      tableRows={usersTable.rows}
       createEmptyValue={() => ({
         name: '',
         email: '',

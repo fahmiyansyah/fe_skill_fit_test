@@ -3,6 +3,8 @@ import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatDateLong } from '../../lib/formatters'
+import { normalizeResident } from '../../lib/api/communityTransforms'
+import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
 const residentFields = [
   { name: 'id', type: 'hidden' },
@@ -35,7 +37,7 @@ const residentFields = [
   },
 ]
 
-export function ResidentsPage({ db, houseHistories, saveResident }) {
+export function ResidentsPage({ dataVersion, db, houseHistories, saveResident }) {
   const [selectedResidentId, setSelectedResidentId] = useState(db.residents[0]?.id ?? null)
 
   const enrichedResidents = useMemo(
@@ -54,30 +56,68 @@ export function ResidentsPage({ db, houseHistories, saveResident }) {
   )
 
   const residentColumns = [
-    { key: 'fullName', label: 'Nama' },
-    { key: 'phoneNumber', label: 'Telepon' },
+    { key: 'fullName', label: 'Nama', sortKey: 'full_name' },
+    { key: 'phoneNumber', label: 'Telepon', sortKey: 'phone_number' },
     {
       key: 'residentStatus',
       label: 'Status',
+      sortKey: 'resident_status',
       render: (row) => (
         <StatusBadge status={row.residentStatus}>
           {row.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}
         </StatusBadge>
       ),
     },
-    { key: 'activeHouseNumber', label: 'Rumah aktif' },
+    { key: 'activeHouseNumber', label: 'Rumah aktif', sortKey: 'active_house_number' },
   ]
+
+  const residentsTable = usePaginatedCollection({
+    endpoint: '/residents',
+    initialSortBy: 'full_name',
+    initialSortDirection: 'asc',
+    mapItem: normalizeResident,
+    refreshKey: dataVersion,
+  })
+
+  const residentTableRows = useMemo(
+    () =>
+      residentsTable.rows.map((resident) => {
+        const activeResidence = houseHistories.find(
+          (history) => history.residentId === resident.id && history.isActive,
+        )
+
+        return {
+          ...resident,
+          activeHouseNumber: activeResidence?.houseNumber ?? 'Belum ditempatkan',
+        }
+      }),
+    [houseHistories, residentsTable.rows],
+  )
 
   return (
     <ResourceWorkspace
       title="Penghuni"
       description="Landing fitur hanya memuat tabel. Create, edit, dan view dibuka dalam mode halaman yang sama."
       items={enrichedResidents}
+      isTableLoading={residentsTable.isLoading}
       fields={residentFields}
       columns={residentColumns}
+      onSearchChange={residentsTable.setSearch}
+      onSort={residentsTable.handleSort}
+      pagination={{
+        currentPage: residentsTable.meta.currentPage,
+        lastPage: residentsTable.meta.lastPage,
+        perPage: residentsTable.meta.perPage,
+        total: residentsTable.meta.total,
+        onPageChange: residentsTable.setPage,
+        onPerPageChange: residentsTable.setPerPage,
+      }}
+      searchValue={residentsTable.search}
       selectedId={selectedResidentId}
       setSelectedId={setSelectedResidentId}
-      searchKeys={['fullName', 'phoneNumber', 'activeHouseNumber']}
+      sortBy={residentsTable.sortBy}
+      sortDirection={residentsTable.sortDirection}
+      tableRows={residentTableRows}
       createEmptyValue={() => ({
         fullName: '',
         phoneNumber: '',

@@ -2,65 +2,78 @@ import { useMemo, useState } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { SectionCard } from '../../components/ui/SectionCard'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
+import { normalizePayment } from '../../lib/api/communityTransforms'
+import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
-export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
-  const [mode, setMode] = useState('table')
-  const [selectedPaymentId, setSelectedPaymentId] = useState(db.payments[0]?.id ?? null)
-  const [selectedResidentId, setSelectedResidentId] = useState(String(outstandingBillDetails[0]?.residentId ?? ''))
-  const [selectedBillDetailIds, setSelectedBillDetailIds] = useState([])
+export function PaymentsPage({ billingRecords, dataVersion, paymentDraft, recordPayment }) {
+  const [mode, setMode] = useState(paymentDraft ? 'create' : 'table')
+  const [selectedPaymentId, setSelectedPaymentId] = useState(null)
+  const outstandingBills = useMemo(
+    () =>
+      billingRecords.monthlyBills
+        .filter((bill) => bill.remainingAmount > 0)
+        .sort((left, right) => {
+          if (left.billYear !== right.billYear) {
+            return left.billYear - right.billYear
+          }
+
+          return left.billMonth - right.billMonth
+        }),
+    [billingRecords.monthlyBills],
+  )
+  const [selectedResidentId, setSelectedResidentId] = useState(
+    paymentDraft?.residentId ?? String(outstandingBills[0]?.residentId ?? ''),
+  )
+  const [selectedBillIds, setSelectedBillIds] = useState(paymentDraft?.billIds ?? [])
+  const [annualPayment, setAnnualPayment] = useState(Boolean(paymentDraft?.annualPayment))
   const [paymentForm, setPaymentForm] = useState({
     paymentDate: '2026-06-04',
     paymentMethod: 'Transfer',
     notes: '',
   })
 
-  const paymentRows = useMemo(
-    () =>
-      db.payments
-        .slice()
-        .sort((left, right) => right.paymentDate.localeCompare(left.paymentDate))
-        .map((payment) => {
-          const resident = db.residents.find((item) => item.id === payment.residentId)
-          const house = db.houses.find((item) => item.id === payment.houseId)
-          return {
-            ...payment,
-            residentName: resident?.fullName ?? '-',
-            houseNumber: house?.houseNumber ?? '-',
-          }
-        }),
-    [db.houses, db.payments, db.residents],
+  const paymentsTable = usePaginatedCollection({
+    endpoint: '/payments',
+    extraParams: { with: 'resident,house,paymentDetails.monthlyBill,paymentDetails.monthlyBillDetail.feeType' },
+    initialSortBy: 'payment_date',
+    initialSortDirection: 'desc',
+    mapItem: normalizePayment,
+    refreshKey: dataVersion,
+  })
+
+  const selectedPayment = paymentsTable.rows.find((item) => item.id === selectedPaymentId) ?? null
+  const residentOutstandingBills = useMemo(
+    () => outstandingBills.filter((item) => String(item.residentId) === selectedResidentId),
+    [outstandingBills, selectedResidentId],
   )
 
-  const selectedPayment = paymentRows.find((item) => item.id === selectedPaymentId) ?? null
-  const residentOutstandingItems = useMemo(
-    () => outstandingBillDetails.filter((item) => String(item.residentId) === selectedResidentId),
-    [outstandingBillDetails, selectedResidentId],
-  )
-
-  const selectedTotal = residentOutstandingItems
-    .filter((item) => selectedBillDetailIds.includes(String(item.id)))
+  const selectedTotal = residentOutstandingBills
+    .filter((item) => selectedBillIds.includes(String(item.id)))
     .reduce((total, item) => total + item.remainingAmount, 0)
 
-  function toggleBillDetail(billDetailId) {
-    setSelectedBillDetailIds((current) =>
-      current.includes(String(billDetailId))
-        ? current.filter((item) => item !== String(billDetailId))
-        : [...current, String(billDetailId)],
+  function toggleBill(billId) {
+    setSelectedBillIds((current) =>
+      current.includes(String(billId))
+        ? current.filter((item) => item !== String(billId))
+        : [...current, String(billId)],
     )
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (selectedBillDetailIds.length === 0) {
+    if (selectedBillIds.length === 0) {
       return
     }
 
     await recordPayment({
       ...paymentForm,
-      billDetailIds: selectedBillDetailIds,
+      annualPayment,
+      billIds: selectedBillIds,
     })
-    setSelectedBillDetailIds([])
+    setSelectedBillIds([])
+    setAnnualPayment(false)
     setPaymentForm({ paymentDate: '2026-06-04', paymentMethod: 'Transfer', notes: '' })
     setMode('table')
   }
@@ -88,21 +101,65 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
 
       {mode === 'table' ? (
         <SectionCard title="Daftar pembayaran">
+          <div className="toolbar">
+            <input
+              className="search-input"
+              type="search"
+              value={paymentsTable.search}
+              placeholder="Cari pembayaran..."
+              onChange={(event) => paymentsTable.setSearch(event.target.value)}
+            />
+          </div>
           <DataTable
             columns={[
-              { key: 'paymentDate', label: 'Tanggal', render: (row) => formatDateLong(row.paymentDate) },
-              { key: 'houseNumber', label: 'Rumah' },
-              { key: 'residentName', label: 'Penghuni' },
-              { key: 'paymentMethod', label: 'Metode' },
-              { key: 'totalPaid', label: 'Total', render: (row) => formatCurrency(row.totalPaid) },
+              { key: 'paymentDate', label: 'Tanggal', sortKey: 'payment_date', render: (row) => formatDateLong(row.paymentDate) },
+              { key: 'houseNumber', label: 'Rumah', sortKey: 'house_number' },
+              { key: 'residentName', label: 'Penghuni', sortKey: 'resident_name' },
+              { key: 'paymentMethod', label: 'Metode', sortKey: 'payment_method' },
+              { key: 'totalPaid', label: 'Total', sortKey: 'total_paid', render: (row) => formatCurrency(row.totalPaid) },
             ]}
-            rows={paymentRows}
+            rows={paymentsTable.rows}
             selectedId={selectedPaymentId}
+            onSort={paymentsTable.handleSort}
             onRowClick={(row) => {
               setSelectedPaymentId(row.id)
               setMode('view')
             }}
+            sortBy={paymentsTable.sortBy}
+            sortDirection={paymentsTable.sortDirection}
           />
+          <div className="pagination">
+            <div className="pagination__meta">
+              Halaman {paymentsTable.meta.currentPage} dari {paymentsTable.meta.lastPage} · Total {paymentsTable.meta.total}
+            </div>
+            <div className="pagination__actions">
+              <select
+                className="select-control pagination__select"
+                value={paymentsTable.meta.perPage}
+                onChange={(event) => paymentsTable.setPerPage(Number(event.target.value))}
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+              <button
+                type="button"
+                className="button button--subtle"
+                disabled={paymentsTable.meta.currentPage <= 1}
+                onClick={() => paymentsTable.setPage(paymentsTable.meta.currentPage - 1)}
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                className="button button--subtle"
+                disabled={paymentsTable.meta.currentPage >= paymentsTable.meta.lastPage}
+                onClick={() => paymentsTable.setPage(paymentsTable.meta.currentPage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </SectionCard>
       ) : null}
 
@@ -117,10 +174,11 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
                   value={selectedResidentId}
                   onChange={(event) => {
                     setSelectedResidentId(event.target.value)
-                    setSelectedBillDetailIds([])
+                    setSelectedBillIds([])
+                    setAnnualPayment(false)
                   }}
                 >
-                  {[...new Map(outstandingBillDetails.map((item) => [item.residentId, item])).values()].map((item) => (
+                  {[...new Map(outstandingBills.map((item) => [item.residentId, item])).values()].map((item) => (
                     <option key={item.residentId} value={item.residentId}>
                       {item.residentName} - {item.houseNumber}
                     </option>
@@ -156,22 +214,40 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
                   onChange={(event) => setPaymentForm((current) => ({ ...current, notes: event.target.value }))}
                 />
               </label>
+              <label className="field field--full">
+                <span className="field__label">Mode pembayaran</span>
+                <span className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={annualPayment}
+                    onChange={(event) => setAnnualPayment(event.target.checked)}
+                  />
+                  <span>
+                    {annualPayment
+                      ? 'Bayar 1 tahun: backend akan generate dan melunasi 12 bulan beruntun'
+                      : 'Bayar tagihan terpilih saja'}
+                  </span>
+                </span>
+              </label>
             </div>
 
             <div className="list">
-              {residentOutstandingItems.length > 0 ? (
-                residentOutstandingItems.map((item) => (
+              {residentOutstandingBills.length > 0 ? (
+                residentOutstandingBills.map((item) => (
                   <label key={item.id} className="list-item">
                     <div className="split-line">
                       <div>
                         <h3 className="list-item__title">{item.billLabel}</h3>
-                        <div className="list-item__meta">{item.feeTypeName} · {item.houseNumber}</div>
+                        <div className="list-item__meta">{item.houseNumber} · {item.residentName}</div>
                       </div>
-                      <input
-                        type="checkbox"
-                    checked={selectedBillDetailIds.includes(String(item.id))}
-                    onChange={() => toggleBillDetail(item.id)}
-                  />
+                      <div className="toolbar__actions">
+                        <StatusBadge status={item.status}>{item.statusLabel}</StatusBadge>
+                        <input
+                          type="checkbox"
+                          checked={selectedBillIds.includes(String(item.id))}
+                          onChange={() => toggleBill(item.id)}
+                        />
+                      </div>
                     </div>
                     <strong>{formatCurrency(item.remainingAmount)}</strong>
                   </label>
@@ -183,6 +259,9 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
 
             <div className="chip-row">
               <span className="chip">Total {formatCurrency(selectedTotal)}</span>
+              {annualPayment ? (
+                <span className="chip">Mode tahunan akan melunasi tunggakan tertua sampai 12 bulan ke depan</span>
+              ) : null}
               <button type="submit" className="button button--primary">Simpan</button>
             </div>
           </form>
@@ -205,7 +284,7 @@ export function PaymentsPage({ db, outstandingBillDetails, recordPayment }) {
               {selectedPayment.allocations.map((allocation, index) => (
                 <article key={`${selectedPayment.id}-${index}`} className="list-item">
                   <div className="split-line">
-                    <span>Detail #{allocation.monthlyBillDetailId}</span>
+                    <span>{allocation.billLabel} · {allocation.feeTypeName}</span>
                     <strong>{formatCurrency(allocation.amountPaid)}</strong>
                   </div>
                 </article>

@@ -45,84 +45,59 @@ function createEmptyMonthlyDetail(monthKey) {
   }
 }
 
-export function useCommunityAdminData() {
+function pageNeedsCoreData(page) {
+  return ['dashboard', 'residents', 'houses', 'reports'].includes(page)
+}
+
+function pageNeedsBillingData(page) {
+  return ['dashboard', 'houses', 'bills', 'payments', 'reports'].includes(page)
+}
+
+export function useCommunityAdminData(initialActivePage = 'dashboard') {
   const [db, setDb] = useState({
-    users: [],
     residents: [],
     houses: [],
     houseResidents: [],
-    feeTypes: [],
-    expenseCategories: [],
-    expenses: [],
-    payments: [],
   })
-  const [activePage, setActivePage] = useState('dashboard')
+  const [activePage, setActivePage] = useState(initialActivePage)
   const [selectedYear, setSelectedYear] = useState(2026)
   const [selectedMonthKey, setSelectedMonthKey] = useState('2026-06')
+  const [paymentDraft, setPaymentDraft] = useState(null)
   const [billingRecords, setBillingRecords] = useState({ monthlyBills: [], billDetails: [] })
   const [monthlyFinanceSeries, setMonthlyFinanceSeries] = useState([])
   const [monthlyDetail, setMonthlyDetail] = useState(createEmptyMonthlyDetail('2026-06'))
   const [isLoading, setIsLoading] = useState(true)
+  const [dataVersion, setDataVersion] = useState(0)
   const [error, setError] = useState('')
   const [authError, setAuthError] = useState('')
   const [currentUser, setCurrentUser] = useState(null)
   const [isAuthenticated, setIsAuthenticated] = useState(hasStoredToken())
   const hasLoadedInitialData = useRef(false)
+  const hasSkippedInitialPeriodReload = useRef(false)
+  const hasLoadedCoreData = useRef(false)
+  const hasLoadedBillingData = useRef(false)
   const initialPeriodRef = useRef({ year: 2026, monthKey: '2026-06' })
 
   const reloadCoreData = useCallback(async () => {
-    const [
-      users,
-      residents,
-      houses,
-      houseResidents,
-      feeTypes,
-      expenseCategories,
-      expenses,
-      payments,
-    ] = await Promise.all([
-      fetchAllPages('/users'),
+    const [residents, houses, houseResidents] = await Promise.all([
       fetchAllPages('/residents'),
       fetchAllPages('/houses'),
       fetchAllPages('/house-residents?with=house,resident'),
-      fetchAllPages('/fee-types'),
-      fetchAllPages('/expense-categories'),
-      fetchAllPages('/expenses?with=category'),
-      fetchAllPages('/payments?with=resident,house,paymentDetails.monthlyBillDetail.feeType'),
     ])
 
     setDb(
       buildDb({
-        users,
         residents,
         houses,
         houseResidents,
-        feeTypes,
-        expenseCategories,
-        expenses,
-        payments,
       }),
     )
-  }, [])
-
-  const ensureYearlyBills = useCallback(async (year) => {
-    await Promise.all(
-      Array.from({ length: 12 }, (_, index) =>
-        apiRequest('/custom/monthly-bills/generate', {
-          method: 'POST',
-          body: JSON.stringify({
-            month: index + 1,
-            year,
-          }),
-        }),
-      ),
-    )
+    hasLoadedCoreData.current = true
+    setDataVersion((current) => current + 1)
   }, [])
 
   const reloadBillingData = useCallback(async (year, monthKey) => {
     const { month } = parseMonthKey(monthKey)
-
-    await ensureYearlyBills(year)
 
     const [monthlyBillsRows, reportSummaryPayload, monthlyDetailPayload] = await Promise.all([
       fetchAllPages(`/monthly-bills?bill_year=${year}&with=house,resident,details.feeType&sort_by=bill_month&sort_direction=asc`),
@@ -139,7 +114,45 @@ export function useCommunityAdminData() {
     setBillingRecords(nextBillingRecords)
     setMonthlyFinanceSeries(buildMonthlyFinanceSeries(reportSummaryPayload.data))
     setMonthlyDetail(normalizedMonthlyDetail)
-  }, [ensureYearlyBills])
+    hasLoadedBillingData.current = true
+    setDataVersion((current) => current + 1)
+  }, [])
+
+  const ensurePageData = useCallback(async (page, year, monthKey) => {
+    const tasks = []
+
+    if (pageNeedsCoreData(page) && !hasLoadedCoreData.current) {
+      tasks.push(reloadCoreData())
+    }
+
+    if (pageNeedsBillingData(page) && !hasLoadedBillingData.current) {
+      tasks.push(reloadBillingData(year, monthKey))
+    }
+
+    if (tasks.length === 0) {
+      return
+    }
+
+    setIsLoading(true)
+    setError('')
+
+    try {
+      await Promise.all(tasks)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [reloadBillingData, reloadCoreData])
+
+  const generateAllBills = useCallback(async (year) => {
+    await apiRequest('/custom/monthly-bills/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        year,
+      }),
+    })
+
+    await reloadBillingData(year, selectedMonthKey.startsWith(`${year}-`) ? selectedMonthKey : `${year}-01`)
+  }, [reloadBillingData, selectedMonthKey])
 
   useEffect(() => {
     let isMounted = true
@@ -164,9 +177,9 @@ export function useCommunityAdminData() {
 
         setCurrentUser(user)
         setIsAuthenticated(true)
-        await reloadCoreData()
-        await reloadBillingData(initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
         hasLoadedInitialData.current = true
+        hasSkippedInitialPeriodReload.current = false
+        await ensurePageData(initialActivePage, initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
       } catch (loadError) {
         if (!isMounted) {
           return
@@ -187,10 +200,27 @@ export function useCommunityAdminData() {
     return () => {
       isMounted = false
     }
-  }, [reloadBillingData, reloadCoreData])
+  }, [ensurePageData, initialActivePage])
+
+  useEffect(() => {
+    if (!hasLoadedInitialData.current || !isAuthenticated) {
+      return
+    }
+
+    void ensurePageData(activePage, selectedYear, selectedMonthKey)
+  }, [activePage, ensurePageData, isAuthenticated, selectedMonthKey, selectedYear])
 
   useEffect(() => {
     if (!hasLoadedInitialData.current) {
+      return
+    }
+
+    if (!pageNeedsBillingData(activePage) || !hasLoadedBillingData.current) {
+      return
+    }
+
+    if (!hasSkippedInitialPeriodReload.current) {
+      hasSkippedInitialPeriodReload.current = true
       return
     }
 
@@ -220,7 +250,7 @@ export function useCommunityAdminData() {
     return () => {
       isMounted = false
     }
-  }, [reloadBillingData, selectedMonthKey, selectedYear])
+  }, [activePage, reloadBillingData, selectedMonthKey, selectedYear])
 
   const activeAssignments = useMemo(() => getActiveHouseAssignments(db), [db])
   const houseHistories = useMemo(() => getHouseResidentHistory(db), [db])
@@ -236,9 +266,9 @@ export function useCommunityAdminData() {
         activeAssignments,
         monthlyFinanceSeries,
         outstandingBillDetails,
-        payments: db.payments,
+        paymentEntries: monthlyDetail.incomeEntries,
       }),
-    [db.houses, db.payments, db.residents, activeAssignments, monthlyFinanceSeries, outstandingBillDetails],
+    [db.houses, db.residents, activeAssignments, monthlyDetail.incomeEntries, monthlyFinanceSeries, outstandingBillDetails],
   )
 
   const shellSummary = {
@@ -271,7 +301,7 @@ export function useCommunityAdminData() {
       })
     }
 
-    await reloadCoreData()
+    setDataVersion((current) => current + 1)
   }
 
   async function saveResident(payload) {
@@ -334,7 +364,7 @@ export function useCommunityAdminData() {
       }),
     })
 
-    await reloadCoreData()
+    setDataVersion((current) => current + 1)
     await reloadBillingData(selectedYear, selectedMonthKey)
   }
 
@@ -415,7 +445,7 @@ export function useCommunityAdminData() {
       })
     }
 
-    await reloadCoreData()
+    setDataVersion((current) => current + 1)
   }
 
   async function saveExpense(payload) {
@@ -443,31 +473,34 @@ export function useCommunityAdminData() {
       })
     }
 
-    await reloadCoreData()
+    setDataVersion((current) => current + 1)
     await reloadBillingData(selectedYear, selectedMonthKey)
   }
 
   async function recordPayment(payload) {
-    const items = payload.billDetailIds
-      .map((billDetailId) => billingRecords.billDetails.find((item) => item.id === Number(billDetailId)))
-      .filter(Boolean)
-      .map((detail) => ({
-        monthly_bill_detail_id: detail.id,
-        amount_paid: detail.remainingAmount,
-      }))
-
     await apiRequest('/custom/payments/record', {
       method: 'POST',
       body: JSON.stringify({
         payment_date: payload.paymentDate,
         payment_method: payload.paymentMethod,
         notes: payload.notes || null,
-        items,
+        annual_payment: Boolean(payload.annualPayment),
+        monthly_bill_ids: payload.billIds.map(Number),
       }),
     })
 
-    await reloadCoreData()
+    setDataVersion((current) => current + 1)
     await reloadBillingData(selectedYear, selectedMonthKey)
+    setPaymentDraft(null)
+  }
+
+  function openPaymentForBill(bill) {
+    setPaymentDraft({
+      residentId: String(bill.residentId),
+      billIds: [String(bill.id)],
+      annualPayment: false,
+    })
+    setActivePage('payments')
   }
 
   async function handleLogin(credentials) {
@@ -479,9 +512,11 @@ export function useCommunityAdminData() {
       const user = await login(credentials)
       setCurrentUser(user)
       setIsAuthenticated(true)
-      await reloadCoreData()
-      await reloadBillingData(initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
       hasLoadedInitialData.current = true
+      hasSkippedInitialPeriodReload.current = false
+      hasLoadedCoreData.current = false
+      hasLoadedBillingData.current = false
+      await ensurePageData(activePage, initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
     } catch (loginError) {
       setCurrentUser(null)
       setIsAuthenticated(false)
@@ -499,6 +534,9 @@ export function useCommunityAdminData() {
       await logout()
     } finally {
       hasLoadedInitialData.current = false
+      hasSkippedInitialPeriodReload.current = false
+      hasLoadedCoreData.current = false
+      hasLoadedBillingData.current = false
       setCurrentUser(null)
       setIsAuthenticated(false)
       setError('')
@@ -507,14 +545,9 @@ export function useCommunityAdminData() {
       setMonthlyFinanceSeries([])
       setMonthlyDetail(createEmptyMonthlyDetail(initialPeriodRef.current.monthKey))
       setDb({
-        users: [],
         residents: [],
         houses: [],
         houseResidents: [],
-        feeTypes: [],
-        expenseCategories: [],
-        expenses: [],
-        payments: [],
       })
       setIsLoading(false)
     }
@@ -532,8 +565,10 @@ export function useCommunityAdminData() {
     billingRecords,
     currentUser,
     dashboardMetrics,
+    dataVersion,
     deactivateHouseResident,
     db,
+    generateAllBills,
     handleLogin,
     handleLogout,
     houseHistories,
@@ -541,6 +576,8 @@ export function useCommunityAdminData() {
     monthlyDetail,
     monthlyFinanceSeries,
     outstandingBillDetails,
+    openPaymentForBill,
+    paymentDraft,
     selectedMonthKey,
     selectedYear,
     setActivePage,

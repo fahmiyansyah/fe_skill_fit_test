@@ -3,46 +3,56 @@ import { DataTable } from '../../components/ui/DataTable'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
+import { normalizeExpense, normalizeExpenseCategory } from '../../lib/api/communityTransforms'
+import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
-export function ExpensesPage({ db, saveExpense }) {
+export function ExpensesPage({ dataVersion, saveExpense }) {
   const [mode, setMode] = useState('table')
-  const [selectedExpenseId, setSelectedExpenseId] = useState(db.expenses[0]?.id ?? null)
+  const [selectedExpenseId, setSelectedExpenseId] = useState(null)
   const [expenseForm, setExpenseForm] = useState({
-    expenseCategoryId: String(db.expenseCategories[0]?.id ?? ''),
+    expenseCategoryId: '',
     expenseDate: '2026-06-04',
     amount: '',
     description: '',
     attachment: null,
   })
 
+  const expensesTable = usePaginatedCollection({
+    endpoint: '/expenses',
+    extraParams: { with: 'category' },
+    initialSortBy: 'expense_date',
+    initialSortDirection: 'desc',
+    mapItem: normalizeExpense,
+    refreshKey: dataVersion,
+  })
+  const categoriesTable = usePaginatedCollection({
+    endpoint: '/expense-categories',
+    initialPerPage: 100,
+    initialSortBy: 'name',
+    initialSortDirection: 'asc',
+    mapItem: normalizeExpenseCategory,
+    refreshKey: dataVersion,
+  })
+
   const monthlyTotal = useMemo(
     () =>
-      db.expenses
+      expensesTable.rows
         .filter((item) => item.expenseDate.startsWith('2026-06'))
         .reduce((total, item) => total + item.amount, 0),
-    [db.expenses],
+    [expensesTable.rows],
   )
 
-  const expenseRows = useMemo(
-    () =>
-      db.expenses
-        .slice()
-        .sort((left, right) => right.expenseDate.localeCompare(left.expenseDate))
-        .map((expense) => ({
-          ...expense,
-          categoryName:
-            db.expenseCategories.find((category) => category.id === expense.expenseCategoryId)?.name ?? '-',
-        })),
-    [db.expenseCategories, db.expenses],
-  )
-
-  const selectedExpense = expenseRows.find((item) => item.id === selectedExpenseId) ?? null
+  const selectedExpense = expensesTable.rows.find((item) => item.id === selectedExpenseId) ?? null
+  const resolvedExpenseCategoryId = expenseForm.expenseCategoryId || String(categoriesTable.rows[0]?.id ?? '')
 
   async function handleSubmit(event) {
     event.preventDefault()
-    await saveExpense(expenseForm)
+    await saveExpense({
+      ...expenseForm,
+      expenseCategoryId: resolvedExpenseCategoryId,
+    })
     setExpenseForm({
-      expenseCategoryId: String(db.expenseCategories[0]?.id ?? ''),
+      expenseCategoryId: String(categoriesTable.rows[0]?.id ?? ''),
       expenseDate: '2026-06-04',
       amount: '',
       description: '',
@@ -74,32 +84,76 @@ export function ExpensesPage({ db, saveExpense }) {
 
       <div className="grid-three">
         <SectionCard title="Kategori aktif">
-          <strong className="stat-value">{db.expenseCategories.filter((item) => item.isActive).length}</strong>
+          <strong className="stat-value">{categoriesTable.rows.filter((item) => item.isActive).length}</strong>
         </SectionCard>
         <SectionCard title="Pengeluaran bulan ini">
           <strong className="stat-value">{formatCurrency(monthlyTotal)}</strong>
         </SectionCard>
         <SectionCard title="Total transaksi">
-          <strong className="stat-value">{db.expenses.length}</strong>
+          <strong className="stat-value">{expensesTable.meta.total}</strong>
         </SectionCard>
       </div>
 
       {mode === 'table' ? (
         <SectionCard title="Daftar pengeluaran">
+          <div className="toolbar">
+            <input
+              className="search-input"
+              type="search"
+              value={expensesTable.search}
+              placeholder="Cari pengeluaran..."
+              onChange={(event) => expensesTable.setSearch(event.target.value)}
+            />
+          </div>
           <DataTable
             columns={[
-              { key: 'expenseDate', label: 'Tanggal', render: (row) => formatDateLong(row.expenseDate) },
-              { key: 'description', label: 'Deskripsi' },
-              { key: 'categoryName', label: 'Kategori' },
-              { key: 'amount', label: 'Jumlah', render: (row) => formatCurrency(row.amount) },
+              { key: 'expenseDate', label: 'Tanggal', sortKey: 'expense_date', render: (row) => formatDateLong(row.expenseDate) },
+              { key: 'description', label: 'Deskripsi', sortKey: 'description' },
+              { key: 'categoryName', label: 'Kategori', sortKey: 'category_name' },
+              { key: 'amount', label: 'Jumlah', sortKey: 'amount', render: (row) => formatCurrency(row.amount) },
             ]}
-            rows={expenseRows}
+            rows={expensesTable.rows}
             selectedId={selectedExpenseId}
+            onSort={expensesTable.handleSort}
             onRowClick={(row) => {
               setSelectedExpenseId(row.id)
               setMode('view')
             }}
+            sortBy={expensesTable.sortBy}
+            sortDirection={expensesTable.sortDirection}
           />
+          <div className="pagination">
+            <div className="pagination__meta">
+              Halaman {expensesTable.meta.currentPage} dari {expensesTable.meta.lastPage} · Total {expensesTable.meta.total}
+            </div>
+            <div className="pagination__actions">
+              <select
+                className="select-control pagination__select"
+                value={expensesTable.meta.perPage}
+                onChange={(event) => expensesTable.setPerPage(Number(event.target.value))}
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+              <button
+                type="button"
+                className="button button--subtle"
+                disabled={expensesTable.meta.currentPage <= 1}
+                onClick={() => expensesTable.setPage(expensesTable.meta.currentPage - 1)}
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                className="button button--subtle"
+                disabled={expensesTable.meta.currentPage >= expensesTable.meta.lastPage}
+                onClick={() => expensesTable.setPage(expensesTable.meta.currentPage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </SectionCard>
       ) : null}
 
@@ -111,10 +165,10 @@ export function ExpensesPage({ db, saveExpense }) {
                 <span className="field__label">Kategori</span>
                 <select
                   className="select-control"
-                  value={expenseForm.expenseCategoryId}
+                  value={resolvedExpenseCategoryId}
                   onChange={(event) => setExpenseForm((current) => ({ ...current, expenseCategoryId: event.target.value }))}
                 >
-                  {db.expenseCategories.map((category) => (
+                  {categoriesTable.rows.map((category) => (
                     <option key={category.id} value={category.id}>
                       {category.name}
                     </option>
@@ -179,7 +233,7 @@ export function ExpensesPage({ db, saveExpense }) {
           <div className="stack">
             <h3 className="section-card__title section-card__title--small">Kategori tersedia</h3>
             <div className="chip-row">
-              {db.expenseCategories.map((category) => (
+              {categoriesTable.rows.map((category) => (
                 <StatusBadge key={category.id} status={category.isActive ? 'active' : 'inactive'}>
                   {category.name}
                 </StatusBadge>

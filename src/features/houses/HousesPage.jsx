@@ -3,6 +3,8 @@ import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
+import { normalizeHouse } from '../../lib/api/communityTransforms'
+import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
 const houseFields = [
   { name: 'id', type: 'hidden' },
@@ -23,6 +25,7 @@ export function HousesPage({
   activeAssignments,
   assignResidentToHouse,
   billingRecords,
+  dataVersion,
   deactivateHouseResident,
   db,
   houseHistories,
@@ -51,31 +54,71 @@ export function HousesPage({
   )
 
   const houseColumns = [
-    { key: 'houseNumber', label: 'Rumah' },
-    { key: 'address', label: 'Alamat' },
+    { key: 'houseNumber', label: 'Rumah', sortKey: 'house_number' },
+    { key: 'address', label: 'Alamat', sortKey: 'address' },
     {
       key: 'occupancyStatus',
       label: 'Status',
+      sortKey: 'occupancy_status',
       render: (row) => (
         <StatusBadge status={row.occupancyStatus}>
           {row.occupancyStatus === 'occupied' ? 'Dihuni' : 'Kosong'}
         </StatusBadge>
       ),
     },
-    { key: 'occupantName', label: 'Penghuni aktif' },
-    { key: 'outstanding', label: 'Outstanding', render: (row) => formatCurrency(row.outstanding) },
+    { key: 'occupantName', label: 'Penghuni aktif', sortKey: 'occupant_name' },
+    { key: 'outstanding', label: 'Outstanding', sortKey: 'outstanding', render: (row) => formatCurrency(row.outstanding) },
   ]
+
+  const housesTable = usePaginatedCollection({
+    endpoint: '/houses',
+    initialSortBy: 'house_number',
+    initialSortDirection: 'asc',
+    mapItem: normalizeHouse,
+    refreshKey: dataVersion,
+  })
+
+  const houseTableRows = useMemo(
+    () =>
+      housesTable.rows.map((house) => {
+        const activeAssignment = activeAssignments.find((item) => item.houseId === house.id)
+        const outstanding = outstandingBillDetails
+          .filter((item) => item.houseId === house.id)
+          .reduce((total, item) => total + item.remainingAmount, 0)
+
+        return {
+          ...house,
+          occupantName: activeAssignment?.residentName ?? 'Belum ada penghuni aktif',
+          outstanding,
+        }
+      }),
+    [activeAssignments, housesTable.rows, outstandingBillDetails],
+  )
 
   return (
     <ResourceWorkspace
       title="Rumah"
       description="Landing fitur fokus pada tabel rumah. Detail, create, dan edit masuk ke mode lain."
       items={enrichedHouses}
+      isTableLoading={housesTable.isLoading}
       fields={houseFields}
       columns={houseColumns}
+      onSearchChange={housesTable.setSearch}
+      onSort={housesTable.handleSort}
+      pagination={{
+        currentPage: housesTable.meta.currentPage,
+        lastPage: housesTable.meta.lastPage,
+        perPage: housesTable.meta.perPage,
+        total: housesTable.meta.total,
+        onPageChange: housesTable.setPage,
+        onPerPageChange: housesTable.setPerPage,
+      }}
+      searchValue={housesTable.search}
       selectedId={selectedHouseId}
       setSelectedId={setSelectedHouseId}
-      searchKeys={['houseNumber', 'address', 'occupantName']}
+      sortBy={housesTable.sortBy}
+      sortDirection={housesTable.sortDirection}
+      tableRows={houseTableRows}
       createEmptyValue={() => ({ houseNumber: '', address: '', occupancyStatus: 'vacant' })}
       onSave={saveHouse}
       renderView={({ item }) => {

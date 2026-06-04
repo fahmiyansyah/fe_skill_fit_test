@@ -176,7 +176,7 @@ export function computeDashboardMetrics({
   houses,
   monthlyFinanceSeries,
   outstandingBillDetails,
-  payments,
+  paymentEntries,
   residents,
 }) {
   const totalIncome = monthlyFinanceSeries.reduce((total, item) => total + item.income, 0)
@@ -193,7 +193,7 @@ export function computeDashboardMetrics({
     totalOutstanding: outstandingBillDetails.reduce((total, item) => total + item.remainingAmount, 0),
     outstandingCount: outstandingBillDetails.length,
     averageMonthlyIncome: Math.round(totalIncome / Math.max(monthlyFinanceSeries.length, 1)),
-    latestPayments: payments
+    latestPayments: paymentEntries
       .slice()
       .sort((left, right) => right.paymentDate.localeCompare(left.paymentDate))
       .slice(0, 4)

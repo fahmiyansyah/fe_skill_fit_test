@@ -3,6 +3,8 @@ import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency } from '../../lib/formatters'
+import { normalizeFeeType } from '../../lib/api/communityTransforms'
+import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
 const feeTypeFields = [
   { name: 'id', type: 'hidden' },
@@ -25,21 +27,30 @@ const feeTypeFields = [
   },
 ]
 
-export function FeeTypesPage({ db, saveFeeType }) {
-  const [selectedFeeTypeId, setSelectedFeeTypeId] = useState(db.feeTypes[0]?.id ?? null)
+export function FeeTypesPage({ dataVersion, saveFeeType }) {
+  const [selectedFeeTypeId, setSelectedFeeTypeId] = useState(null)
+  const feeTypesTable = usePaginatedCollection({
+    endpoint: '/fee-types',
+    initialSortBy: 'name',
+    initialSortDirection: 'asc',
+    mapItem: normalizeFeeType,
+    refreshKey: dataVersion,
+  })
 
   return (
     <ResourceWorkspace
       title="Master Fee Type"
       description="Iuran aktif di sini dipakai backend saat generate billing bulanan."
-      items={db.feeTypes}
+      items={feeTypesTable.rows}
+      isTableLoading={feeTypesTable.isLoading}
       fields={feeTypeFields}
       columns={[
-        { key: 'name', label: 'Nama iuran' },
-        { key: 'amount', label: 'Nominal', render: (row) => formatCurrency(row.amount) },
+        { key: 'name', label: 'Nama iuran', sortKey: 'name' },
+        { key: 'amount', label: 'Nominal', sortKey: 'amount', render: (row) => formatCurrency(row.amount) },
         {
           key: 'isActive',
           label: 'Status',
+          sortKey: 'is_active',
           render: (row) => (
             <StatusBadge status={row.isActive ? 'active' : 'inactive'}>
               {row.isActive ? 'Aktif' : 'Nonaktif'}
@@ -47,9 +58,22 @@ export function FeeTypesPage({ db, saveFeeType }) {
           ),
         },
       ]}
+      onSearchChange={feeTypesTable.setSearch}
       selectedId={selectedFeeTypeId}
       setSelectedId={setSelectedFeeTypeId}
-      searchKeys={['name', 'description']}
+      onSort={feeTypesTable.handleSort}
+      pagination={{
+        currentPage: feeTypesTable.meta.currentPage,
+        lastPage: feeTypesTable.meta.lastPage,
+        perPage: feeTypesTable.meta.perPage,
+        total: feeTypesTable.meta.total,
+        onPageChange: feeTypesTable.setPage,
+        onPerPageChange: feeTypesTable.setPerPage,
+      }}
+      searchValue={feeTypesTable.search}
+      sortBy={feeTypesTable.sortBy}
+      sortDirection={feeTypesTable.sortDirection}
+      tableRows={feeTypesTable.rows}
       createEmptyValue={() => ({
         name: '',
         amount: '',

@@ -76,6 +76,7 @@ export function normalizeExpense(item) {
   return {
     id: item.id,
     expenseCategoryId: item.expense_category_id,
+    categoryName: item.category?.name ?? '',
     expenseDate: toDateString(item.expense_date),
     amount: toNumber(item.amount),
     description: item.description ?? '',
@@ -87,7 +88,9 @@ export function normalizePayment(item) {
   return {
     id: item.id,
     residentId: item.resident_id,
+    residentName: item.resident?.full_name ?? '',
     houseId: item.house_id,
+    houseNumber: item.house?.house_number ?? '',
     paymentDate: toDateString(item.payment_date),
     totalPaid: toNumber(item.total_paid),
     paymentMethod: item.payment_method ?? '',
@@ -96,6 +99,12 @@ export function normalizePayment(item) {
       id: detail.id,
       monthlyBillId: detail.monthly_bill_id,
       monthlyBillDetailId: detail.monthly_bill_detail_id,
+      billMonth: Number(detail.monthly_bill?.bill_month ?? 0),
+      billYear: Number(detail.monthly_bill?.bill_year ?? 0),
+      billLabel: detail.monthly_bill
+        ? formatMonthYearLabel(Number(detail.monthly_bill.bill_year), Number(detail.monthly_bill.bill_month))
+        : `Bill #${detail.monthly_bill_id}`,
+      feeTypeName: detail.monthly_bill_detail?.fee_type?.name ?? '-',
       amountPaid: toNumber(detail.amount_paid),
     })),
   }
@@ -193,13 +202,13 @@ export function normalizeMonthlyDetail(item) {
 
 export function buildDb(resources) {
   return {
-    users: resources.users.map(normalizeUser),
-    residents: resources.residents.map(normalizeResident),
-    houses: resources.houses.map(normalizeHouse),
-    houseResidents: resources.houseResidents.map(normalizeHouseResident),
-    feeTypes: resources.feeTypes.map(normalizeFeeType),
-    expenseCategories: resources.expenseCategories.map(normalizeExpenseCategory),
-    expenses: resources.expenses.map(normalizeExpense),
-    payments: resources.payments.map(normalizePayment),
+    users: (resources.users ?? []).map(normalizeUser),
+    residents: (resources.residents ?? []).map(normalizeResident),
+    houses: (resources.houses ?? []).map(normalizeHouse),
+    houseResidents: (resources.houseResidents ?? []).map(normalizeHouseResident),
+    feeTypes: (resources.feeTypes ?? []).map(normalizeFeeType),
+    expenseCategories: (resources.expenseCategories ?? []).map(normalizeExpenseCategory),
+    expenses: (resources.expenses ?? []).map(normalizeExpense),
+    payments: (resources.payments ?? []).map(normalizePayment),
   }
 }

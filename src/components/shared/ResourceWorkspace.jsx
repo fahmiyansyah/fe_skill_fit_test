@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { FieldRenderer } from '../ui/FieldRenderer'
@@ -25,29 +25,24 @@ export function ResourceWorkspace({
   description,
   fields,
   items,
+  isTableLoading,
   onSave,
+  onSearchChange,
+  onSort,
+  pagination,
   renderCreate,
   renderEdit,
   renderView,
-  searchKeys,
+  searchValue = '',
   selectedId,
   setSelectedId,
+  sortBy,
+  sortDirection,
+  tableRows = items,
   title,
 }) {
-  const [query, setQuery] = useState('')
   const [mode, setMode] = useState('table')
   const selectedItem = items.find((item) => item.id === selectedId) ?? null
-
-  const filteredItems = useMemo(() => {
-    if (!query) {
-      return items
-    }
-
-    const lowered = query.toLowerCase()
-    return items.filter((item) =>
-      searchKeys.some((key) => String(item[key] ?? '').toLowerCase().includes(lowered)),
-    )
-  }, [items, query, searchKeys])
 
   function handleCreate() {
     setSelectedId(null)
@@ -101,22 +96,63 @@ export function ResourceWorkspace({
             <input
               className="search-input"
               type="search"
-              value={query}
+              value={searchValue}
               placeholder="Cari data..."
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => onSearchChange?.(event.target.value)}
             />
           </div>
 
-          {filteredItems.length > 0 ? (
+          {tableRows.length > 0 ? (
             <DataTable
               columns={columns}
-              rows={filteredItems}
+              rows={tableRows}
               selectedId={selectedId}
               onRowClick={handleView}
+              onSort={onSort}
+              sortBy={sortBy}
+              sortDirection={sortDirection}
             />
           ) : (
-            <EmptyState title="Data belum ada" description="Tambahkan data pertama dari mode create." />
+            <EmptyState
+              title={isTableLoading ? 'Memuat data' : 'Data belum ada'}
+              description={isTableLoading ? 'Mengambil data dari server...' : 'Tambahkan data pertama dari mode create.'}
+            />
           )}
+
+          {pagination ? (
+            <div className="pagination">
+              <div className="pagination__meta">
+                Halaman {pagination.currentPage} dari {pagination.lastPage} · Total {pagination.total}
+              </div>
+              <div className="pagination__actions">
+                <select
+                  className="select-control pagination__select"
+                  value={pagination.perPage}
+                  onChange={(event) => pagination.onPerPageChange?.(Number(event.target.value))}
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+                <button
+                  type="button"
+                  className="button button--subtle"
+                  disabled={pagination.currentPage <= 1}
+                  onClick={() => pagination.onPageChange?.(pagination.currentPage - 1)}
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  className="button button--subtle"
+                  disabled={pagination.currentPage >= pagination.lastPage}
+                  onClick={() => pagination.onPageChange?.(pagination.currentPage + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          ) : null}
         </SectionCard>
       ) : null}
 

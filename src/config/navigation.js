@@ -5,6 +5,7 @@ export const navigationItems = [
   { id: 'expenseCategories', label: 'Expense Category' },
   { id: 'residents', label: 'Penghuni' },
   { id: 'houses', label: 'Rumah' },
+  { id: 'bills', label: 'Tagihan' },
   { id: 'payments', label: 'Pembayaran' },
   { id: 'expenses', label: 'Pengeluaran' },
   { id: 'reports', label: 'Laporan' },
