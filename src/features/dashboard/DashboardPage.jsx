@@ -4,7 +4,6 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
 
 export function DashboardPage({
-  activeAssignments,
   dashboardMetrics,
   monthlyFinanceSeries,
   outstandingBillDetails,
@@ -78,27 +77,6 @@ export function DashboardPage({
           </div>
         </SectionCard>
       </div>
-
-      <SectionCard title="Hunian aktif" description="Penghuni yang sedang menempati rumah saat ini.">
-        <div className="list">
-          {activeAssignments.slice(0, 6).map((assignment) => (
-            <article key={assignment.id} className="list-item">
-              <div className="split-line">
-                <div>
-                  <h3 className="list-item__title">{assignment.houseNumber}</h3>
-                  <div className="list-item__meta">
-                    {assignment.residentName}
-                    {assignment.isHeadOfFamily ? ' · Kepala keluarga' : ''}
-                  </div>
-                </div>
-                <StatusBadge status={assignment.residentStatus}>
-                  {assignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}
-                </StatusBadge>
-              </div>
-            </article>
-          ))}
-        </div>
-      </SectionCard>
     </div>
   )
 }

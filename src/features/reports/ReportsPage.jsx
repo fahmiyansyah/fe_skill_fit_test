@@ -17,13 +17,24 @@ export function ReportsPage({
   setSelectedMonthKey,
   setSelectedYear,
 }) {
+  const today = new Date()
+  const currentMonthKey = `${selectedYear}-${String(
+    today.getFullYear() === selectedYear ? today.getMonth() + 1 : 1,
+  ).padStart(2, '0')}`
+
   const effectiveMonthKey = useMemo(() => {
     if (selectedMonthKey) {
       return selectedMonthKey
     }
 
-    return monthlyFinanceSeries[monthlyFinanceSeries.length - 1]?.monthKey ?? `${selectedYear}-01`
-  }, [monthlyFinanceSeries, selectedMonthKey, selectedYear])
+    const matchingCurrentMonth = monthlyFinanceSeries.find((item) => item.monthKey === currentMonthKey)
+
+    if (matchingCurrentMonth) {
+      return matchingCurrentMonth.monthKey
+    }
+
+    return monthlyFinanceSeries[0]?.monthKey ?? currentMonthKey
+  }, [currentMonthKey, monthlyFinanceSeries, selectedMonthKey])
 
   const selectedMonth = useMemo(() => Number(effectiveMonthKey.split('-')[1] ?? 1), [effectiveMonthKey])
 

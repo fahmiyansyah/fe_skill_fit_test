@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
 import { normalizeExpense, normalizeExpenseCategory } from '../../lib/api/communityTransforms'
 import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
+import { error, success } from '../../lib/notifications'
 
 export function ExpensesPage({ dataVersion, saveExpense }) {
   const [mode, setMode] = useState('table')
@@ -45,20 +46,42 @@ export function ExpensesPage({ dataVersion, saveExpense }) {
   const selectedExpense = expensesTable.rows.find((item) => item.id === selectedExpenseId) ?? null
   const resolvedExpenseCategoryId = expenseForm.expenseCategoryId || String(categoriesTable.rows[0]?.id ?? '')
 
+  useEffect(() => {
+    if (expenseForm.expenseCategoryId || categoriesTable.rows.length === 0) {
+      return
+    }
+
+    setExpenseForm((current) => ({
+      ...current,
+      expenseCategoryId: String(categoriesTable.rows[0].id),
+    }))
+  }, [categoriesTable.rows, expenseForm.expenseCategoryId])
+
   async function handleSubmit(event) {
     event.preventDefault()
-    await saveExpense({
-      ...expenseForm,
-      expenseCategoryId: resolvedExpenseCategoryId,
-    })
-    setExpenseForm({
-      expenseCategoryId: String(categoriesTable.rows[0]?.id ?? ''),
-      expenseDate: '2026-06-04',
-      amount: '',
-      description: '',
-      attachment: null,
-    })
-    setMode('table')
+    if (!resolvedExpenseCategoryId) {
+      error('Kategori pengeluaran belum tersedia.')
+      return
+    }
+
+    try {
+      await saveExpense({
+        ...expenseForm,
+        expenseCategoryId: resolvedExpenseCategoryId,
+      })
+      success('Pengeluaran berhasil disimpan')
+      setSelectedExpenseId(null)
+      setExpenseForm({
+        expenseCategoryId: String(categoriesTable.rows[0]?.id ?? ''),
+        expenseDate: '2026-06-04',
+        amount: '',
+        description: '',
+        attachment: null,
+      })
+      setMode('table')
+    } catch (err) {
+      error(err.message || 'Gagal menyimpan pengeluaran')
+    }
   }
 
   return (
@@ -189,12 +212,14 @@ export function ExpensesPage({ dataVersion, saveExpense }) {
                 <input
                   className="field-control"
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={expenseForm.amount}
                   onChange={(event) => setExpenseForm((current) => ({ ...current, amount: event.target.value }))}
                 />
               </label>
-              <label className="field">
-                <span className="field__label">Lampiran</span>
+              <label className="field field--full">
+                <span className="field__label">Lampiran (Opsional)</span>
                 <input
                   className="field-control"
                   type="file"
@@ -204,7 +229,7 @@ export function ExpensesPage({ dataVersion, saveExpense }) {
                 <span className="field__hint">
                   {expenseForm.attachment instanceof File
                     ? expenseForm.attachment.name
-                    : 'Opsional. Akan di-upload ke backend jika dipilih.'}
+                    : '-'}
                 </span>
               </label>
               <label className="field field--full">
