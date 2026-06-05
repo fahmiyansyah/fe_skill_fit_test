@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
+import { EmptyState } from '../../components/ui/EmptyState'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { TrendChart } from '../../components/ui/TrendChart'
 import { formatCurrency, formatDateLong, formatMonthLong } from '../../lib/formatters'
@@ -16,7 +17,22 @@ export function ReportsPage({
   setSelectedMonthKey,
   setSelectedYear,
 }) {
-  const selectedMonth = useMemo(() => Number(selectedMonthKey.split('-')[1]), [selectedMonthKey])
+  const effectiveMonthKey = useMemo(() => {
+    if (selectedMonthKey) {
+      return selectedMonthKey
+    }
+
+    return monthlyFinanceSeries[monthlyFinanceSeries.length - 1]?.monthKey ?? `${selectedYear}-01`
+  }, [monthlyFinanceSeries, selectedMonthKey, selectedYear])
+
+  const selectedMonth = useMemo(() => Number(effectiveMonthKey.split('-')[1] ?? 1), [effectiveMonthKey])
+
+  useEffect(() => {
+    if (!selectedMonthKey && effectiveMonthKey) {
+      setSelectedMonthKey(effectiveMonthKey)
+    }
+  }, [effectiveMonthKey, selectedMonthKey, setSelectedMonthKey])
+
   const reportBillsTable = usePaginatedCollection({
     endpoint: '/monthly-bills',
     extraParams: {
@@ -27,8 +43,21 @@ export function ReportsPage({
     initialSortBy: 'house_number',
     initialSortDirection: 'asc',
     mapItem: normalizeMonthlyBill,
-    refreshKey: dataVersion + Number(selectedMonthKey.replace('-', '')),
+    refreshKey: dataVersion + Number(effectiveMonthKey.replace('-', '')),
   })
+
+  if (monthlyFinanceSeries.length === 0) {
+    return (
+      <div className="page">
+        <SectionCard title="Laporan dan analitik">
+          <EmptyState
+            title="Belum ada data laporan"
+            description="Generate tagihan dan catat pembayaran atau pengeluaran dulu agar summary serta detail bulanan bisa tampil."
+          />
+        </SectionCard>
+      </div>
+    )
+  }
 
   return (
     <div className="page">
@@ -37,7 +66,7 @@ export function ReportsPage({
           <div>
             <h2 className="section-card__title">Laporan dan analitik</h2>
             <p className="section-card__description">
-              Grafik 1 tahun dan detail per bulan sudah disiapkan dari data transaksi sehingga nanti tinggal diganti source API.
+              Laporan keuangan bulanan untuk operasional dan pengambilan keputusan. Data diambil dari catatan pemasukan dan pengeluaran yang sudah tercatat pada bulan yang dipilih.
             </p>
           </div>
           <div className="chip-row">
@@ -56,7 +85,7 @@ export function ReportsPage({
               Bulan
               <select
                 className="select-control"
-                value={selectedMonthKey}
+                value={effectiveMonthKey}
                 onChange={(event) => setSelectedMonthKey(event.target.value)}
               >
                 {monthlyFinanceSeries.map((item) => (
@@ -75,7 +104,7 @@ export function ReportsPage({
       </SectionCard>
 
       <div className="grid-two">
-        <SectionCard title={`Pemasukan ${formatMonthLong(selectedMonthKey)}`} description={`Total ${formatCurrency(monthlyDetail.totalIncome)}`}>
+        <SectionCard title={`Pemasukan ${formatMonthLong(effectiveMonthKey)}`} description={`Total ${formatCurrency(monthlyDetail.totalIncome)}`}>
           <div className="list">
             {monthlyDetail.incomeEntries.map((entry) => {
               const resident = db.residents.find((item) => item.id === entry.residentId)
@@ -95,7 +124,7 @@ export function ReportsPage({
           </div>
         </SectionCard>
 
-        <SectionCard title={`Pengeluaran ${formatMonthLong(selectedMonthKey)}`} description={`Total ${formatCurrency(monthlyDetail.totalExpense)}`}>
+        <SectionCard title={`Pengeluaran ${formatMonthLong(effectiveMonthKey)}`} description={`Total ${formatCurrency(monthlyDetail.totalExpense)}`}>
           <div className="list">
             {monthlyDetail.expenseEntries.map((entry) => (
               <article key={entry.id} className="list-item">

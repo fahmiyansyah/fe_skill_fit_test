@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { SectionCard } from '../../components/ui/SectionCard'
@@ -18,6 +19,7 @@ export function BillsPage({
   setSelectedYear,
 }) {
   const [selectedBillId, setSelectedBillId] = useState(null)
+  const navigate = useNavigate()
 
   const monthOptions = useMemo(() => {
     const options = Array.from({ length: 12 }, (_, index) => {
@@ -136,6 +138,7 @@ export function BillsPage({
                       onClick={(event) => {
                         event.stopPropagation()
                         openPaymentForBill(row)
+                        navigate('/payments')
                       }}
                     >
                       Bayar

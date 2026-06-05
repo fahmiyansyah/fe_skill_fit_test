@@ -3,7 +3,7 @@ import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
-import { normalizeHouse } from '../../lib/api/communityTransforms'
+import { normalizeHouse, normalizeMonthlyBill } from '../../lib/api/communityTransforms'
 import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 import { success, error } from '../../lib/notifications'
 
@@ -127,8 +127,6 @@ export function HousesPage({
           return null
         }
 
-        const history = houseHistories.filter((historyItem) => historyItem.houseId === item.id)
-        const bills = billingRecords.monthlyBills.filter((bill) => bill.houseId === item.id)
         const currentAssignments = activeAssignments.filter((assignment) => assignment.houseId === item.id)
         const currentHeadOfFamily = currentAssignments.find((assignment) => assignment.isHeadOfFamily) ?? null
 
@@ -145,8 +143,8 @@ export function HousesPage({
               </div>
 
               <div className="grid-two">
-                <HistoryModal history={history} />
-                <BillingModal bills={bills} />
+                <HistoryModal houseId={item.id} dataVersion={dataVersion} />
+                <BillingModal houseId={item.id} dataVersion={dataVersion} />
               </div>
 
               <SectionCard
@@ -377,8 +375,30 @@ function AddResidentModal({ houseId, residents, activeAssignments, hasHeadOfFami
   )
 }
 
-function HistoryModal({ history }) {
+function normalizeHouseHistory(item) {
+  return {
+    id: item.id,
+    residentName: item.resident?.full_name ?? '-',
+    startDate: item.start_date,
+    endDate: item.end_date,
+    isActive: Boolean(item.is_active),
+    isHeadOfFamily: Boolean(item.is_head_of_family),
+  }
+}
+
+function HistoryModal({ houseId, dataVersion }) {
   const [isOpen, setIsOpen] = useState(false)
+  const historyTable = usePaginatedCollection({
+    endpoint: '/house-residents',
+    extraParams: {
+      house_id: houseId,
+      with: 'resident',
+    },
+    initialSortBy: 'start_date',
+    initialSortDirection: 'desc',
+    mapItem: normalizeHouseHistory,
+    refreshKey: `${dataVersion}-${houseId}`,
+  })
 
   return (
     <>
@@ -388,7 +408,7 @@ function HistoryModal({ history }) {
           className="button button--ghost"
           onClick={() => setIsOpen(true)}
         >
-          Lihat histori ({history.length})
+          Lihat histori ({historyTable.meta.total})
         </button>
       </SectionCard>
 
@@ -406,11 +426,14 @@ function HistoryModal({ history }) {
               </button>
             </div>
             <div className="modal-body">
-              {history.length > 0 ? (
+              {historyTable.rows.length > 0 ? (
                 <div className="timeline">
-                  {history.map((historyItem) => (
+                  {historyTable.rows.map((historyItem) => (
                     <article key={historyItem.id} className="timeline__item">
-                      <strong>{historyItem.residentName}</strong>
+                      <strong>
+                        {historyItem.residentName}
+                        {historyItem.isHeadOfFamily ? ' · Kepala keluarga' : ''}
+                      </strong>
                       <div className="muted">
                         {formatDateLong(historyItem.startDate)} sampai {historyItem.endDate ? formatDateLong(historyItem.endDate) : 'sekarang'}
                       </div>
@@ -421,6 +444,33 @@ function HistoryModal({ history }) {
                 <div className="muted">Belum ada histori penghuni.</div>
               )}
             </div>
+            {historyTable.meta.lastPage > 1 ? (
+              <div className="modal-footer">
+                <div className="pagination">
+                  <div className="pagination__meta">
+                    Halaman {historyTable.meta.currentPage} dari {historyTable.meta.lastPage} · Total {historyTable.meta.total}
+                  </div>
+                  <div className="pagination__actions">
+                    <button
+                      type="button"
+                      className="button button--subtle"
+                      disabled={historyTable.meta.currentPage <= 1}
+                      onClick={() => historyTable.setPage(historyTable.meta.currentPage - 1)}
+                    >
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--subtle"
+                      disabled={historyTable.meta.currentPage >= historyTable.meta.lastPage}
+                      onClick={() => historyTable.setPage(historyTable.meta.currentPage + 1)}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -428,13 +478,19 @@ function HistoryModal({ history }) {
   )
 }
 
-function BillingModal({ bills }) {
+function BillingModal({ houseId, dataVersion }) {
   const [isOpen, setIsOpen] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 10
-  const totalPages = Math.ceil(bills.length / itemsPerPage)
-  const startIdx = (currentPage - 1) * itemsPerPage
-  const paginatedBills = bills.slice(startIdx, startIdx + itemsPerPage)
+  const billsTable = usePaginatedCollection({
+    endpoint: '/monthly-bills',
+    extraParams: {
+      house_id: houseId,
+      with: 'resident',
+    },
+    initialSortBy: 'bill_year',
+    initialSortDirection: 'desc',
+    mapItem: normalizeMonthlyBill,
+    refreshKey: `${dataVersion}-${houseId}`,
+  })
 
   return (
     <>
@@ -444,7 +500,7 @@ function BillingModal({ bills }) {
           className="button button--ghost"
           onClick={() => setIsOpen(true)}
         >
-          Lihat billing ({bills.length})
+          Lihat billing ({billsTable.meta.total})
         </button>
       </SectionCard>
 
@@ -462,9 +518,9 @@ function BillingModal({ bills }) {
               </button>
             </div>
             <div className="modal-body">
-              {paginatedBills.length > 0 ? (
+              {billsTable.rows.length > 0 ? (
                 <div className="list">
-                  {paginatedBills.map((bill) => (
+                  {billsTable.rows.map((bill) => (
                     <article key={bill.id} className="list-item">
                       <div className="split-line">
                         <div>
@@ -473,7 +529,7 @@ function BillingModal({ bills }) {
                         </div>
                         <StatusBadge status={bill.status}>{bill.statusLabel}</StatusBadge>
                       </div>
-                      <strong>{formatCurrency(bill.remainingAmount)}</strong>
+                      <strong>{formatCurrency(bill.totalAmount)}</strong>
                     </article>
                   ))}
                 </div>
@@ -481,26 +537,26 @@ function BillingModal({ bills }) {
                 <div className="muted">Belum ada billing.</div>
               )}
             </div>
-            {totalPages > 1 ? (
+            {billsTable.meta.lastPage > 1 ? (
               <div className="modal-footer">
                 <div className="pagination">
                   <div className="pagination__meta">
-                    Halaman {currentPage} dari {totalPages} · Total {bills.length}
+                    Halaman {billsTable.meta.currentPage} dari {billsTable.meta.lastPage} · Total {billsTable.meta.total}
                   </div>
                   <div className="pagination__actions">
                     <button
                       type="button"
                       className="button button--subtle"
-                      disabled={currentPage <= 1}
-                      onClick={() => setCurrentPage((p) => p - 1)}
+                      disabled={billsTable.meta.currentPage <= 1}
+                      onClick={() => billsTable.setPage(billsTable.meta.currentPage - 1)}
                     >
                       Prev
                     </button>
                     <button
                       type="button"
                       className="button button--subtle"
-                      disabled={currentPage >= totalPages}
-                      onClick={() => setCurrentPage((p) => p + 1)}
+                      disabled={billsTable.meta.currentPage >= billsTable.meta.lastPage}
+                      onClick={() => billsTable.setPage(billsTable.meta.currentPage + 1)}
                     >
                       Next
                     </button>

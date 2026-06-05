@@ -68,7 +68,7 @@ export function DashboardPage({
         <SectionCard title="Pembayaran terbaru" description="Aktivitas terakhir yang sudah tercatat.">
           <div className="timeline">
             {dashboardMetrics.latestPayments.length === 0 ? <div className="muted">Belum ada pembayaran.</div> : null}
-            {dashboardMetrics.latestPayments.map((payment) => (
+            {dashboardMetrics.latestPayments.slice(0, 6).map((payment) => (
               <article key={payment.id} className="timeline__item">
                 <strong>{payment.houseNumber} - {payment.residentName}</strong>
                 <div className="muted">{formatDateLong(payment.paymentDate)} · {payment.paymentMethod}</div>

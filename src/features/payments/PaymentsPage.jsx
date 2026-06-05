@@ -59,6 +59,7 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
       ...(selectedResidentId ? { resident_id: selectedResidentId } : {}),
       ...(selectedHeadOfFamily?.houseId ? { house_id: selectedHeadOfFamily.houseId } : {}),
     },
+    initialPerPage: paymentDraft ? 100 : 10,
     initialSortBy: 'bill_year',
     initialSortDirection: 'asc',
     mapItem: normalizeMonthlyBill,
@@ -79,10 +80,41 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
   }, [headOfFamiliesTable.rows, selectedResidentId])
 
   useEffect(() => {
+    if (!paymentDraft) {
+      return
+    }
+
+    setMode('create')
+    setSelectedResidentId(paymentDraft.residentId ?? '')
+    setSelectedBillIds(paymentDraft.billIds ?? [])
+    setAnnualPayment(Boolean(paymentDraft.annualPayment))
+  }, [paymentDraft])
+
+  useEffect(() => {
+    if (paymentBillsTable.isLoading && residentOutstandingBills.length === 0) {
+      return
+    }
+
     setSelectedBillIds((current) =>
       current.filter((item) => residentOutstandingBills.some((bill) => String(bill.id) === item)),
     )
-  }, [residentOutstandingBills])
+  }, [paymentBillsTable.isLoading, residentOutstandingBills])
+
+  useEffect(() => {
+    if (!paymentDraft || residentOutstandingBills.length === 0) {
+      return
+    }
+
+    const draftBillIds = (paymentDraft.billIds ?? []).filter((item) =>
+      residentOutstandingBills.some((bill) => String(bill.id) === String(item)),
+    )
+
+    if (draftBillIds.length === 0) {
+      return
+    }
+
+    setSelectedBillIds((current) => Array.from(new Set([...current, ...draftBillIds.map(String)])))
+  }, [paymentDraft, residentOutstandingBills])
 
   function toggleBill(billId) {
     setSelectedBillIds((current) =>
