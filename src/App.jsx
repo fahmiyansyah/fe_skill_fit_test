@@ -1,8 +1,9 @@
 import './App.css'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useCommunityAdminData } from './app/useCommunityAdminData'
 import { AppShell } from './components/layout/AppShell'
+import { NotificationCenter } from './components/ui/NotificationCenter'
 import { navigationItems } from './config/navigation'
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import { ExpensesPage } from './features/expenses/ExpensesPage'
@@ -72,15 +73,15 @@ function App() {
     activePage === 'payments' && paymentDraft
       ? `payments-${paymentDraft.residentId}-${paymentDraft.billIds.join('-')}-${paymentDraft.annualPayment ? 'annual' : 'normal'}`
       : activePage
+  const isRouteSyncing = useRef(false)
 
   const handleNavigate = useCallback((nextPage) => {
-    setActivePage(nextPage)
     const targetPath = pagePathMap[nextPage] ?? pagePathMap.dashboard
 
     if (location.pathname !== targetPath) {
       navigate(targetPath)
     }
-  }, [location.pathname, navigate, setActivePage])
+  }, [location.pathname, navigate])
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -96,6 +97,7 @@ function App() {
     }
 
     if (routePage && routePage !== stateActivePage) {
+      isRouteSyncing.current = true
       setActivePage(routePage)
     }
   }, [isAuthenticated, location.pathname, navigate, routePage, setActivePage, stateActivePage])
@@ -107,44 +109,53 @@ function App() {
 
     const targetPath = pagePathMap[stateActivePage] ?? pagePathMap.dashboard
 
-    if (location.pathname !== targetPath && location.pathname !== '/login') {
+    if (
+      location.pathname !== targetPath &&
+      location.pathname !== '/login' &&
+      !isRouteSyncing.current
+    ) {
       navigate(targetPath)
     }
+
+    isRouteSyncing.current = false
   }, [isAuthenticated, location.pathname, navigate, stateActivePage])
 
   return (
-    isAuthenticated ? (
-      <AppShell
-        navigationItems={navigationItems}
-        activePage={activePage}
-        currentUser={currentUser}
-        onNavigate={handleNavigate}
-        onLogout={handleLogout}
-        summary={shellSummary}
-      >
-        {error ? (
-          <div className="page">
-            <section className="section-card">
-              <EmptyState title="API belum tersambung" description={error} />
-            </section>
-          </div>
-        ) : isLoading ? (
-          <div className="page">
-            <section className="section-card">
-              <EmptyState title="Memuat data" description="Frontend sedang mengambil data real dari backend." />
-            </section>
-          </div>
-        ) : (
-          <ActivePage key={pageKey} {...appState} />
-        )}
-      </AppShell>
-    ) : (
-      <LoginPage
-        error={authError}
-        isLoading={isLoading}
-        onLogin={handleLogin}
-      />
-    )
+    <>
+      <NotificationCenter />
+      {isAuthenticated ? (
+        <AppShell
+          navigationItems={navigationItems}
+          activePage={activePage}
+          currentUser={currentUser}
+          onNavigate={handleNavigate}
+          onLogout={handleLogout}
+          summary={shellSummary}
+        >
+          {error ? (
+            <div className="page">
+              <section className="section-card">
+                <EmptyState title="API belum tersambung" description={error} />
+              </section>
+            </div>
+          ) : isLoading ? (
+            <div className="page">
+              <section className="section-card">
+                <EmptyState title="Memuat data" description="Frontend sedang mengambil data real dari backend." />
+              </section>
+            </div>
+          ) : (
+            <ActivePage key={pageKey} {...appState} />
+          )}
+        </AppShell>
+      ) : (
+        <LoginPage
+          error={authError}
+          isLoading={isLoading}
+          onLogin={handleLogin}
+        />
+      )}
+    </>
   )
 }
 

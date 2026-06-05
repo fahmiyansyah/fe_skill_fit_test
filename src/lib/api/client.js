@@ -3,6 +3,8 @@ const API_PREFIX = `${API_BASE_URL}/api/v1`
 const TOKEN_STORAGE_KEY = 'rt-admin-api-token'
 
 let authToken = localStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+const inFlightRequests = new Map()
+let currentUserCache = null
 
 function buildHeaders({ isJson = true } = {}) {
   const headers = {}
@@ -46,33 +48,66 @@ async function parseJsonResponse(response) {
   }
 }
 
+function buildRequestKey(path, options = {}) {
+  const method = (options.method ?? 'GET').toUpperCase()
+  let bodyKey = ''
+
+  if (options.body == null) {
+    bodyKey = ''
+  } else if (options.body instanceof FormData) {
+    bodyKey = 'FORMDATA'
+  } else if (typeof options.body === 'string') {
+    bodyKey = options.body
+  } else {
+    bodyKey = JSON.stringify(options.body)
+  }
+
+  return `${method}|${path}|${bodyKey}`
+}
+
 async function request(path, options = {}) {
-  const response = await fetch(`${API_PREFIX}${path}`, {
-    credentials: 'include',
-    ...options,
-    headers: {
-      ...buildHeaders({ isJson: options.body == null || !(options.body instanceof FormData) }),
-      ...(options.headers ?? {}),
-    },
-  })
+  const requestKey = buildRequestKey(path, options)
 
-  if (response.status === 401 && path !== '/auth/login') {
-    setToken('')
-    throw new Error('Sesi login berakhir. Silakan login kembali.')
+  if (inFlightRequests.has(requestKey)) {
+    return inFlightRequests.get(requestKey)
   }
 
-  const payload = await parseJsonResponse(response)
+  const fetchPromise = (async () => {
+    const response = await fetch(`${API_PREFIX}${path}`, {
+      credentials: 'include',
+      ...options,
+      headers: {
+        ...buildHeaders({ isJson: options.body == null || !(options.body instanceof FormData) }),
+        ...(options.headers ?? {}),
+      },
+    })
 
-  if (!response.ok) {
-    const message =
-      payload?.message ??
-      (payload?.errors ? Object.values(payload.errors).flat().join(' ') : null) ??
-      `Request failed with status ${response.status}.`
+    if (response.status === 401 && path !== '/auth/login') {
+      setToken('')
+      throw new Error('Sesi login berakhir. Silakan login kembali.')
+    }
 
-    throw new Error(message)
+    const payload = await parseJsonResponse(response)
+
+    if (!response.ok) {
+      const message =
+        payload?.message ??
+        (payload?.errors ? Object.values(payload.errors).flat().join(' ') : null) ??
+        `Request failed with status ${response.status}.`
+
+      throw new Error(message)
+    }
+
+    return payload
+  })()
+
+  inFlightRequests.set(requestKey, fetchPromise)
+
+  try {
+    return await fetchPromise
+  } finally {
+    inFlightRequests.delete(requestKey)
   }
-
-  return payload
 }
 
 export async function ensureAuthenticated(forceRefresh = false) {
@@ -105,9 +140,14 @@ export async function login(credentials) {
   return payload?.data?.user ?? null
 }
 
-export async function fetchCurrentUser() {
+export async function fetchCurrentUser({ forceRefresh = false } = {}) {
+  if (!forceRefresh && currentUserCache) {
+    return currentUserCache
+  }
+
   const payload = await apiRequest('/auth/me')
-  return payload?.data ?? null
+  currentUserCache = payload?.data ?? null
+  return currentUserCache
 }
 
 export async function logout() {
@@ -122,6 +162,7 @@ export async function logout() {
     })
   } finally {
     setToken('')
+    currentUserCache = null
   }
 }
 

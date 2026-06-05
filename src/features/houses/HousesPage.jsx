@@ -5,6 +5,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
 import { normalizeHouse } from '../../lib/api/communityTransforms'
 import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
+import { success, error } from '../../lib/notifications'
 
 const houseFields = [
   { name: 'id', type: 'hidden' },
@@ -127,7 +128,7 @@ export function HousesPage({
         }
 
         const history = houseHistories.filter((historyItem) => historyItem.houseId === item.id)
-        const bills = billingRecords.monthlyBills.filter((bill) => bill.houseId === item.id).slice(0, 6)
+        const bills = billingRecords.monthlyBills.filter((bill) => bill.houseId === item.id)
         const currentAssignments = activeAssignments.filter((assignment) => assignment.houseId === item.id)
         const currentHeadOfFamily = currentAssignments.find((assignment) => assignment.isHeadOfFamily) ?? null
 
@@ -141,6 +142,11 @@ export function HousesPage({
                 <DetailItem label="Kepala keluarga" value={currentHeadOfFamily?.residentName ?? 'Belum ditentukan'} />
                 <DetailItem label="Jumlah penghuni aktif" value={String(currentAssignments.length)} />
                 <DetailItem label="Outstanding" value={formatCurrency(item.outstanding)} />
+              </div>
+
+              <div className="grid-two">
+                <HistoryModal history={history} />
+                <BillingModal bills={bills} />
               </div>
 
               <SectionCard
@@ -158,90 +164,22 @@ export function HousesPage({
                   ) : null
                 }
               >
-                {currentAssignments.length > 0 ? (
-                  <div className="list">
-                    {currentAssignments.map((assignment) => (
-                      <article key={assignment.id} className="list-item">
-                        <div className="split-line">
-                          <div>
-                            <h3 className="list-item__title">
-                              {assignment.residentName}
-                              {assignment.isHeadOfFamily ? ' · Kepala keluarga' : ''}
-                            </h3>
-                            <div className="list-item__meta">
-                              {assignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'} ·
-                              {' '}Mulai {formatDateLong(assignment.startDate)}
-                            </div>
-                          </div>
-                          <div className="toolbar__actions">
-                            {!assignment.isHeadOfFamily ? (
-                              <button
-                                type="button"
-                                className="button button--ghost"
-                                onClick={() => setHeadOfFamily({ assignmentId: assignment.id })}
-                              >
-                                Jadikan kepala keluarga
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="button button--subtle"
-                              onClick={() => deactivateHouseResident({
-                                assignmentId: assignment.id,
-                                endDate: new Date().toISOString().slice(0, 10),
-                              })}
-                            >
-                              Nonaktifkan
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="muted">Rumah ini belum punya penghuni aktif.</div>
-                )}
+                <AssignmentList
+                  currentAssignments={currentAssignments}
+                  currentHeadOfFamily={currentHeadOfFamily}
+                  deactivateHouseResident={deactivateHouseResident}
+                  setHeadOfFamily={setHeadOfFamily}
+                />
 
-                <AssignResidentForm
+                <AddResidentModal
                   houseId={item.id}
                   residents={db.residents}
                   activeAssignments={activeAssignments}
                   hasHeadOfFamily={Boolean(currentHeadOfFamily)}
                   onAssign={assignResidentToHouse}
+                  dataVersion={dataVersion}
                 />
               </SectionCard>
-
-              <div className="grid-two">
-                <SectionCard title="Histori penghuni">
-                  <div className="timeline">
-                    {history.map((historyItem) => (
-                      <article key={historyItem.id} className="timeline__item">
-                        <strong>{historyItem.residentName}</strong>
-                        <div className="muted">
-                          {formatDateLong(historyItem.startDate)} sampai {historyItem.endDate ? formatDateLong(historyItem.endDate) : 'sekarang'}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </SectionCard>
-
-                <SectionCard title="Billing rumah">
-                  <div className="list">
-                    {bills.map((bill) => (
-                      <article key={bill.id} className="list-item">
-                        <div className="split-line">
-                          <div>
-                            <h3 className="list-item__title">{bill.billLabel}</h3>
-                            <div className="list-item__meta">{bill.residentName}</div>
-                          </div>
-                          <StatusBadge status={bill.status}>{bill.statusLabel}</StatusBadge>
-                        </div>
-                        <strong>{formatCurrency(bill.remainingAmount)}</strong>
-                      </article>
-                    ))}
-                  </div>
-                </SectionCard>
-              </div>
             </div>
           </SectionCard>
         )
@@ -250,7 +188,67 @@ export function HousesPage({
   )
 }
 
-function AssignResidentForm({ activeAssignments, hasHeadOfFamily, houseId, onAssign, residents }) {
+function AssignmentList({ currentAssignments, currentHeadOfFamily, deactivateHouseResident, setHeadOfFamily }) {
+  if (currentAssignments.length === 0) {
+    return <div className="muted">Rumah ini belum punya penghuni aktif.</div>
+  }
+
+  return (
+    <div className="table-wrapper">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Nama Penghuni</th>
+            <th>Status Penghuni</th>
+            <th>Mulai Huni</th>
+            <th>Tipe</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {currentAssignments.map((assignment) => (
+            <tr key={assignment.id}>
+              <td>{assignment.residentName}{assignment.isHeadOfFamily ? ' · Kepala keluarga' : ''}</td>
+              <td>{assignment.residentStatus === 'permanent' ? 'Tetap' : 'Kontrak'}</td>
+              <td>{formatDateLong(assignment.startDate)}</td>
+              <td>
+                <StatusBadge status={assignment.isHeadOfFamily ? 'active' : 'inactive'}>
+                  {assignment.isHeadOfFamily ? 'Kepala Keluarga' : 'Penghuni Biasa'}
+                </StatusBadge>
+              </td>
+              <td>
+                <div className="toolbar__actions">
+                  {!assignment.isHeadOfFamily ? (
+                    <button
+                      type="button"
+                      className="button button--ghost"
+                      onClick={() => setHeadOfFamily({ assignmentId: assignment.id })}
+                    >
+                      Jadikan kepala keluarga
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button--subtle"
+                    onClick={() => deactivateHouseResident({
+                      assignmentId: assignment.id,
+                      endDate: new Date().toISOString().slice(0, 10),
+                    })}
+                  >
+                    Nonaktifkan
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function AddResidentModal({ houseId, residents, activeAssignments, hasHeadOfFamily, onAssign, dataVersion }) {
+  const [isOpen, setIsOpen] = useState(false)
   const selectableResidents = residents.filter((resident) => {
     const activeAssignment = activeAssignments.find((item) => item.residentId === resident.id)
     return !activeAssignment
@@ -268,63 +266,252 @@ function AssignResidentForm({ activeAssignments, hasHeadOfFamily, houseId, onAss
     if (!formValues.residentId) {
       return
     }
-    await onAssign({ ...formValues, houseId: String(houseId) })
+    try {
+      await onAssign({ ...formValues, houseId: String(houseId) })
+      success('Penghuni berhasil ditambahkan')
+      setFormValues({
+        houseId: String(houseId),
+        residentId: String(selectableResidents[0]?.id ?? ''),
+        startDate: '2026-06-04',
+        isHeadOfFamily: false,
+      })
+      setIsOpen(false)
+    } catch (err) {
+      error(err.message || 'Gagal menambahkan penghuni')
+    }
   }
 
   return (
-    <SectionCard title="Assign penghuni">
-      <form className="stack" onSubmit={handleSubmit}>
-        <div className="form-grid">
-          <label className="field">
-            <span className="field__label">Penghuni</span>
-            <select
-              className="select-control"
-              value={formValues.residentId}
-              onChange={(event) => setFormValues((current) => ({ ...current, residentId: event.target.value }))}
-            >
-              {selectableResidents.map((resident) => (
-                <option key={resident.id} value={resident.id}>
-                  {resident.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field__label">Mulai huni</span>
-            <input
-              className="field-control"
-              type="date"
-              value={formValues.startDate}
-              onChange={(event) => setFormValues((current) => ({ ...current, startDate: event.target.value }))}
-            />
-          </label>
-          <label className="field">
-            <span className="field__label">Penagih iuran</span>
-            <span className="toggle">
-              <input
-                type="checkbox"
-                disabled={hasHeadOfFamily}
-                checked={formValues.isHeadOfFamily}
-                onChange={(event) => setFormValues((current) => ({ ...current, isHeadOfFamily: event.target.checked }))}
-              />
-              <span>
-                {hasHeadOfFamily
-                  ? 'Sudah ada kepala keluarga aktif'
-                  : formValues.isHeadOfFamily
-                    ? 'Jadikan kepala keluarga'
-                    : 'Penghuni biasa'}
-              </span>
-            </span>
-          </label>
-        </div>
-        {selectableResidents.length === 0 ? (
-          <div className="muted">Semua penghuni yang tersedia sedang aktif di rumah lain.</div>
-        ) : null}
-        <button type="submit" className="button button--primary">
-          Simpan assignment
+    <>
+      <div className="chip-row">
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={() => setIsOpen(true)}
+        >
+          Tambah penghuni baru
         </button>
-      </form>
-    </SectionCard>
+      </div>
+
+      {isOpen ? (
+        <div className="modal-overlay" onClick={() => setIsOpen(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Tambah Penghuni Baru</h2>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => setIsOpen(false)}
+              >
+                Tutup
+              </button>
+            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="modal-body">
+                <div className="form-grid">
+                  <label className="field">
+                    <span className="field__label">Penghuni</span>
+                    <select
+                      className="select-control"
+                      value={formValues.residentId}
+                      onChange={(event) => setFormValues((current) => ({ ...current, residentId: event.target.value }))}
+                    >
+                      {selectableResidents.map((resident) => (
+                        <option key={resident.id} value={resident.id}>
+                          {resident.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span className="field__label">Mulai huni</span>
+                    <input
+                      className="field-control"
+                      type="date"
+                      value={formValues.startDate}
+                      onChange={(event) => setFormValues((current) => ({ ...current, startDate: event.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field__label">Penagih iuran</span>
+                    <span className="toggle">
+                      <input
+                        type="checkbox"
+                        disabled={hasHeadOfFamily}
+                        checked={formValues.isHeadOfFamily}
+                        onChange={(event) => setFormValues((current) => ({ ...current, isHeadOfFamily: event.target.checked }))}
+                      />
+                      <span>
+                        {hasHeadOfFamily
+                          ? 'Sudah ada kepala keluarga aktif'
+                          : formValues.isHeadOfFamily
+                            ? 'Jadikan kepala keluarga'
+                            : 'Penghuni biasa'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+                {selectableResidents.length === 0 ? (
+                  <div className="muted">Semua penghuni yang tersedia sedang aktif di rumah lain.</div>
+                ) : null}
+              </div>
+              <div className="modal-footer">
+                <div className="toolbar">
+                  <button type="submit" className="button button--primary">
+                    Simpan
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--subtle"
+                    onClick={() => setIsOpen(false)}
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function HistoryModal({ history }) {
+  const [isOpen, setIsOpen] = useState(false)
+
+  return (
+    <>
+      <SectionCard title="Histori penghuni">
+        <button
+          type="button"
+          className="button button--ghost"
+          onClick={() => setIsOpen(true)}
+        >
+          Lihat histori ({history.length})
+        </button>
+      </SectionCard>
+
+      {isOpen ? (
+        <div className="modal-overlay" onClick={() => setIsOpen(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Histori Penghuni</h2>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => setIsOpen(false)}
+              >
+                Tutup
+              </button>
+            </div>
+            <div className="modal-body">
+              {history.length > 0 ? (
+                <div className="timeline">
+                  {history.map((historyItem) => (
+                    <article key={historyItem.id} className="timeline__item">
+                      <strong>{historyItem.residentName}</strong>
+                      <div className="muted">
+                        {formatDateLong(historyItem.startDate)} sampai {historyItem.endDate ? formatDateLong(historyItem.endDate) : 'sekarang'}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="muted">Belum ada histori penghuni.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function BillingModal({ bills }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 10
+  const totalPages = Math.ceil(bills.length / itemsPerPage)
+  const startIdx = (currentPage - 1) * itemsPerPage
+  const paginatedBills = bills.slice(startIdx, startIdx + itemsPerPage)
+
+  return (
+    <>
+      <SectionCard title="Billing rumah">
+        <button
+          type="button"
+          className="button button--ghost"
+          onClick={() => setIsOpen(true)}
+        >
+          Lihat billing ({bills.length})
+        </button>
+      </SectionCard>
+
+      {isOpen ? (
+        <div className="modal-overlay" onClick={() => setIsOpen(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Billing Rumah</h2>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => setIsOpen(false)}
+              >
+                Tutup
+              </button>
+            </div>
+            <div className="modal-body">
+              {paginatedBills.length > 0 ? (
+                <div className="list">
+                  {paginatedBills.map((bill) => (
+                    <article key={bill.id} className="list-item">
+                      <div className="split-line">
+                        <div>
+                          <h3 className="list-item__title">{bill.billLabel}</h3>
+                          <div className="list-item__meta">{bill.residentName}</div>
+                        </div>
+                        <StatusBadge status={bill.status}>{bill.statusLabel}</StatusBadge>
+                      </div>
+                      <strong>{formatCurrency(bill.remainingAmount)}</strong>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="muted">Belum ada billing.</div>
+              )}
+            </div>
+            {totalPages > 1 ? (
+              <div className="modal-footer">
+                <div className="pagination">
+                  <div className="pagination__meta">
+                    Halaman {currentPage} dari {totalPages} · Total {bills.length}
+                  </div>
+                  <div className="pagination__actions">
+                    <button
+                      type="button"
+                      className="button button--subtle"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => p - 1)}
+                    >
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--subtle"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => p + 1)}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 

@@ -1,30 +1,27 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
-import { normalizePayment } from '../../lib/api/communityTransforms'
+import { normalizeMonthlyBill, normalizePayment } from '../../lib/api/communityTransforms'
 import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
 
-export function PaymentsPage({ billingRecords, dataVersion, paymentDraft, recordPayment }) {
+function normalizeHeadOfFamily(item) {
+  return {
+    id: item.id,
+    houseId: item.house_id,
+    houseNumber: item.house?.house_number ?? '-',
+    residentId: item.resident_id,
+    residentName: item.resident?.full_name ?? '-',
+  }
+}
+
+export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
   const [mode, setMode] = useState(paymentDraft ? 'create' : 'table')
   const [selectedPaymentId, setSelectedPaymentId] = useState(null)
-  const outstandingBills = useMemo(
-    () =>
-      billingRecords.monthlyBills
-        .filter((bill) => bill.remainingAmount > 0)
-        .sort((left, right) => {
-          if (left.billYear !== right.billYear) {
-            return left.billYear - right.billYear
-          }
-
-          return left.billMonth - right.billMonth
-        }),
-    [billingRecords.monthlyBills],
-  )
   const [selectedResidentId, setSelectedResidentId] = useState(
-    paymentDraft?.residentId ?? String(outstandingBills[0]?.residentId ?? ''),
+    paymentDraft?.residentId ?? '',
   )
   const [selectedBillIds, setSelectedBillIds] = useState(paymentDraft?.billIds ?? [])
   const [annualPayment, setAnnualPayment] = useState(Boolean(paymentDraft?.annualPayment))
@@ -43,15 +40,49 @@ export function PaymentsPage({ billingRecords, dataVersion, paymentDraft, record
     refreshKey: dataVersion,
   })
 
-  const selectedPayment = paymentsTable.rows.find((item) => item.id === selectedPaymentId) ?? null
-  const residentOutstandingBills = useMemo(
-    () => outstandingBills.filter((item) => String(item.residentId) === selectedResidentId),
-    [outstandingBills, selectedResidentId],
+  const headOfFamiliesTable = usePaginatedCollection({
+    endpoint: '/custom/payments/head-of-families',
+    initialSortBy: 'id',
+    initialSortDirection: 'desc',
+    mapItem: normalizeHeadOfFamily,
+    refreshKey: dataVersion,
+  })
+
+  const selectedHeadOfFamily = useMemo(
+    () => headOfFamiliesTable.rows.find((item) => String(item.residentId) === selectedResidentId) ?? null,
+    [headOfFamiliesTable.rows, selectedResidentId],
   )
+
+  const paymentBillsTable = usePaginatedCollection({
+    endpoint: '/custom/payments/bills',
+    extraParams: {
+      ...(selectedResidentId ? { resident_id: selectedResidentId } : {}),
+      ...(selectedHeadOfFamily?.houseId ? { house_id: selectedHeadOfFamily.houseId } : {}),
+    },
+    initialSortBy: 'bill_year',
+    initialSortDirection: 'asc',
+    mapItem: normalizeMonthlyBill,
+    refreshKey: `${dataVersion}-${selectedResidentId}-${selectedHeadOfFamily?.houseId ?? ''}`,
+  })
+
+  const selectedPayment = paymentsTable.rows.find((item) => item.id === selectedPaymentId) ?? null
+  const residentOutstandingBills = paymentBillsTable.rows
 
   const selectedTotal = residentOutstandingBills
     .filter((item) => selectedBillIds.includes(String(item.id)))
     .reduce((total, item) => total + item.remainingAmount, 0)
+
+  useEffect(() => {
+    if (!selectedResidentId && headOfFamiliesTable.rows.length > 0) {
+      setSelectedResidentId(String(headOfFamiliesTable.rows[0].residentId))
+    }
+  }, [headOfFamiliesTable.rows, selectedResidentId])
+
+  useEffect(() => {
+    setSelectedBillIds((current) =>
+      current.filter((item) => residentOutstandingBills.some((bill) => String(bill.id) === item)),
+    )
+  }, [residentOutstandingBills])
 
   function toggleBill(billId) {
     setSelectedBillIds((current) =>
@@ -63,15 +94,24 @@ export function PaymentsPage({ billingRecords, dataVersion, paymentDraft, record
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (selectedBillIds.length === 0) {
+
+    const submitBillIds = annualPayment
+      ? (selectedBillIds.length > 0
+        ? selectedBillIds
+        : (residentOutstandingBills[0] ? [String(residentOutstandingBills[0].id)] : []))
+      : selectedBillIds
+
+    if (submitBillIds.length === 0) {
       return
     }
 
     await recordPayment({
       ...paymentForm,
       annualPayment,
-      billIds: selectedBillIds,
+      billIds: submitBillIds,
     })
+
+    setSelectedPaymentId(null)
     setSelectedBillIds([])
     setAnnualPayment(false)
     setPaymentForm({ paymentDate: '2026-06-04', paymentMethod: 'Transfer', notes: '' })
@@ -176,9 +216,10 @@ export function PaymentsPage({ billingRecords, dataVersion, paymentDraft, record
                     setSelectedResidentId(event.target.value)
                     setSelectedBillIds([])
                     setAnnualPayment(false)
+                    paymentBillsTable.setPage(1)
                   }}
                 >
-                  {[...new Map(outstandingBills.map((item) => [item.residentId, item])).values()].map((item) => (
+                  {headOfFamiliesTable.rows.map((item) => (
                     <option key={item.residentId} value={item.residentId}>
                       {item.residentName} - {item.houseNumber}
                     </option>
@@ -257,10 +298,34 @@ export function PaymentsPage({ billingRecords, dataVersion, paymentDraft, record
               )}
             </div>
 
+            <div className="pagination">
+              <div className="pagination__meta">
+                Tagihan: halaman {paymentBillsTable.meta.currentPage} dari {paymentBillsTable.meta.lastPage} · Total {paymentBillsTable.meta.total}
+              </div>
+              <div className="pagination__actions">
+                <button
+                  type="button"
+                  className="button button--subtle"
+                  disabled={paymentBillsTable.meta.currentPage <= 1}
+                  onClick={() => paymentBillsTable.setPage(paymentBillsTable.meta.currentPage - 1)}
+                >
+                  Prev Tagihan
+                </button>
+                <button
+                  type="button"
+                  className="button button--subtle"
+                  disabled={paymentBillsTable.meta.currentPage >= paymentBillsTable.meta.lastPage}
+                  onClick={() => paymentBillsTable.setPage(paymentBillsTable.meta.currentPage + 1)}
+                >
+                  Next Tagihan
+                </button>
+              </div>
+            </div>
+
             <div className="chip-row">
               <span className="chip">Total {formatCurrency(selectedTotal)}</span>
               {annualPayment ? (
-                <span className="chip">Mode tahunan akan melunasi tunggakan tertua sampai 12 bulan ke depan</span>
+                <span className="chip">Mode tahunan akan memakai tunggakan tertua sebagai acuan 12 bulan</span>
               ) : null}
               <button type="submit" className="button button--primary">Simpan</button>
             </div>

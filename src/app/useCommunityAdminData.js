@@ -16,6 +16,7 @@ import {
 } from '../lib/api/client'
 import { buildDb, normalizeMonthlyBill, normalizeMonthlyDetail } from '../lib/api/communityTransforms'
 import { buildMonthKey, formatCurrency, parseMonthKey } from '../lib/formatters'
+import { success, error } from '../lib/notifications'
 
 function buildMonthlyFinanceSeries(reportSummary) {
   return (reportSummary?.summary ?? []).map((item) => ({
@@ -61,7 +62,7 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
   })
   const [activePage, setActivePage] = useState(initialActivePage)
   const [selectedYear, setSelectedYear] = useState(2026)
-  const [selectedMonthKey, setSelectedMonthKey] = useState('2026-06')
+  const [selectedMonthKey, setSelectedMonthKey] = useState('')
   const [paymentDraft, setPaymentDraft] = useState(null)
   const [billingRecords, setBillingRecords] = useState({ monthlyBills: [], billDetails: [] })
   const [monthlyFinanceSeries, setMonthlyFinanceSeries] = useState([])
@@ -77,6 +78,7 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
   const hasLoadedCoreData = useRef(false)
   const hasLoadedBillingData = useRef(false)
   const initialPeriodRef = useRef({ year: 2026, monthKey: '2026-06' })
+  const initialPageRef = useRef(initialActivePage)
 
   const reloadCoreData = useCallback(async () => {
     const [residents, houses, houseResidents] = await Promise.all([
@@ -97,23 +99,26 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
   }, [])
 
   const reloadBillingData = useCallback(async (year, monthKey) => {
-    const { month } = parseMonthKey(monthKey)
-
-    const [monthlyBillsRows, reportSummaryPayload, monthlyDetailPayload] = await Promise.all([
+    const [monthlyBillsRows, reportSummaryPayload] = await Promise.all([
       fetchAllPages(`/monthly-bills?bill_year=${year}&with=house,resident,details.feeType&sort_by=bill_month&sort_direction=asc`),
       apiRequest(`/custom/reports/summary?year=${year}`),
-      apiRequest(`/custom/reports/monthly-detail?month=${month}&year=${year}`),
     ])
 
     const nextBillingRecords = normalizeMonthlyBills(monthlyBillsRows)
-    const normalizedMonthlyDetail = normalizeMonthlyDetail(monthlyDetailPayload.data)
-    normalizedMonthlyDetail.bills = nextBillingRecords.monthlyBills.filter(
-      (bill) => bill.billMonth === month && bill.billYear === year,
-    )
+    
+    // If month is selected, also fetch that month's detail
+    if (monthKey) {
+      const { month } = parseMonthKey(monthKey)
+      const monthlyDetailPayload = await apiRequest(`/custom/reports/monthly-detail?month=${month}&year=${year}`)
+      const normalizedMonthlyDetail = normalizeMonthlyDetail(monthlyDetailPayload.data)
+      normalizedMonthlyDetail.bills = nextBillingRecords.monthlyBills.filter(
+        (bill) => bill.billMonth === month && bill.billYear === year,
+      )
+      setMonthlyDetail(normalizedMonthlyDetail)
+    }
 
     setBillingRecords(nextBillingRecords)
     setMonthlyFinanceSeries(buildMonthlyFinanceSeries(reportSummaryPayload.data))
-    setMonthlyDetail(normalizedMonthlyDetail)
     hasLoadedBillingData.current = true
     setDataVersion((current) => current + 1)
   }, [])
@@ -143,16 +148,14 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
     }
   }, [reloadBillingData, reloadCoreData])
 
-  const generateAllBills = useCallback(async (year) => {
+  const generateAllBills = useCallback(async () => {
     await apiRequest('/custom/monthly-bills/generate', {
       method: 'POST',
-      body: JSON.stringify({
-        year,
-      }),
+      body: JSON.stringify({}),
     })
 
-    await reloadBillingData(year, selectedMonthKey.startsWith(`${year}-`) ? selectedMonthKey : `${year}-01`)
-  }, [reloadBillingData, selectedMonthKey])
+    await reloadBillingData(selectedYear, selectedMonthKey)
+  }, [reloadBillingData, selectedMonthKey, selectedYear])
 
   useEffect(() => {
     let isMounted = true
@@ -179,7 +182,7 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
         setIsAuthenticated(true)
         hasLoadedInitialData.current = true
         hasSkippedInitialPeriodReload.current = false
-        await ensurePageData(initialActivePage, initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
+        await ensurePageData(initialPageRef.current, initialPeriodRef.current.year, initialPeriodRef.current.monthKey)
       } catch (loadError) {
         if (!isMounted) {
           return
@@ -200,7 +203,7 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
     return () => {
       isMounted = false
     }
-  }, [ensurePageData, initialActivePage])
+  }, [ensurePageData])
 
   useEffect(() => {
     if (!hasLoadedInitialData.current || !isAuthenticated) {
@@ -555,7 +558,7 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
 
   function handleSelectedYear(nextYear) {
     setSelectedYear(nextYear)
-    setSelectedMonthKey(`${nextYear}-06`)
+    setSelectedMonthKey('')
   }
 
   return {

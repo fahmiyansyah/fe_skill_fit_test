@@ -29,6 +29,9 @@ export function BillsPage({
   }, [selectedYear])
 
   const { month } = useMemo(() => {
+    if (!selectedMonthKey) {
+      return { month: null }
+    }
     const [, monthValue] = selectedMonthKey.split('-')
     return { month: Number(monthValue) }
   }, [selectedMonthKey])
@@ -37,13 +40,13 @@ export function BillsPage({
     endpoint: '/monthly-bills',
     extraParams: {
       bill_year: selectedYear,
-      bill_month: month,
+      ...(month ? { bill_month: month } : {}),
       with: 'house,resident,details.feeType',
     },
     initialSortBy: 'bill_month',
     initialSortDirection: 'asc',
     mapItem: normalizeMonthlyBill,
-    refreshKey: dataVersion + Number(selectedMonthKey.replace('-', '')),
+    refreshKey: dataVersion + Number(selectedMonthKey.replace('-', '') || selectedYear),
   })
 
   const selectedBill = billsTable.rows.find((bill) => bill.id === selectedBillId) ?? null
@@ -54,37 +57,39 @@ export function BillsPage({
         title="Tagihan Bulanan"
         description="Generate tagihan dari awal aktif kepala keluarga sampai bulan berjalan, lalu kelola pembayarannya."
         actions={(
-          <div className="toolbar__actions">
-            <label className="chip">
-              Tahun
-              <select
-                className="select-control"
-                value={selectedYear}
-                onChange={(event) => setSelectedYear(Number(event.target.value))}
-              >
-                <option value={2026}>2026</option>
-                <option value={2025}>2025</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className="button button--primary"
-              disabled={isLoading}
-              onClick={() => generateAllBills(selectedYear)}
-            >
-              Generate Sesuai Periode Aktif
-            </button>
-          </div>
+          <button
+            type="button"
+            className="button button--primary"
+            disabled={isLoading}
+            onClick={() => generateAllBills()}
+          >
+            Generate Semua Tagihan
+          </button>
         )}
       >
-        <div className="chip-row">
+      </SectionCard>
+
+      <div className="toolbar">
+        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
           <label className="chip">
-            Bulan
+            Tahun
+            <select
+              className="select-control"
+              value={selectedYear}
+              onChange={(event) => setSelectedYear(Number(event.target.value))}
+            >
+              <option value={2026}>2026</option>
+              <option value={2025}>2025</option>
+            </select>
+          </label>
+          <label className="chip">
+            Bulan (Filter)
             <select
               className="select-control"
               value={selectedMonthKey}
               onChange={(event) => setSelectedMonthKey(event.target.value)}
             >
+              <option value="">Semua bulan</option>
               {monthOptions.map((monthKey) => (
                 <option key={monthKey} value={monthKey}>
                   {formatMonthLong(monthKey)}
@@ -93,9 +98,9 @@ export function BillsPage({
             </select>
           </label>
         </div>
-      </SectionCard>
+      </div>
 
-      <SectionCard title={`Daftar tagihan ${formatMonthLong(selectedMonthKey)}`}>
+      <SectionCard title={`Daftar tagihan ${selectedMonthKey ? formatMonthLong(selectedMonthKey) : `tahun ${selectedYear}`}`}>
         <div className="toolbar">
           <input
             className="search-input"

@@ -3,6 +3,7 @@ import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { FieldRenderer } from '../ui/FieldRenderer'
 import { SectionCard } from '../ui/SectionCard'
+import { success, error } from '../../lib/notifications'
 
 function buildInitialForm(fields, createEmptyValue, item) {
   if (item) {
@@ -167,8 +168,13 @@ export function ResourceWorkspace({
               createEmptyValue={createEmptyValue}
               selectedItem={null}
               onSave={async (value) => {
-                await onSave(value)
-                handleBack()
+                try {
+                  await onSave(value)
+                  success('Data berhasil disimpan')
+                  handleBack()
+                } catch (err) {
+                  error(err.message || 'Gagal menyimpan data')
+                }
               }}
             />
           </SectionCard>
@@ -186,8 +192,13 @@ export function ResourceWorkspace({
               createEmptyValue={createEmptyValue}
               selectedItem={selectedItem}
               onSave={async (value) => {
-                await onSave(value)
-                handleBack()
+                try {
+                  await onSave(value)
+                  success('Data berhasil diperbarui')
+                  handleBack()
+                } catch (err) {
+                  error(err.message || 'Gagal memperbarui data')
+                }
               }}
             />
           </SectionCard>
