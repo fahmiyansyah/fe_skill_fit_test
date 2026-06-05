@@ -3,6 +3,7 @@ import { DataTable } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { FieldRenderer } from '../ui/FieldRenderer'
 import { SectionCard } from '../ui/SectionCard'
+import { SearchableSelect } from '../ui/SearchableSelect'
 import { success, error } from '../../lib/notifications'
 
 function buildInitialForm(fields, createEmptyValue, item) {
@@ -126,15 +127,18 @@ export function ResourceWorkspace({
                 Halaman {pagination.currentPage} dari {pagination.lastPage} · Total {pagination.total}
               </div>
               <div className="pagination__actions">
-                <select
-                  className="select-control pagination__select"
+                <SearchableSelect
+                  className="pagination__select"
                   value={pagination.perPage}
-                  onChange={(event) => pagination.onPerPageChange?.(Number(event.target.value))}
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
+                  options={[
+                    { value: 10, label: '10' },
+                    { value: 25, label: '25' },
+                    { value: 50, label: '50' },
+                  ]}
+                  onChange={(nextValue) => pagination.onPerPageChange?.(Number(nextValue))}
+                  placeholder="Pilih jumlah..."
+                  searchPlaceholder="Cari jumlah data..."
+                />
                 <button
                   type="button"
                   className="button button--subtle"

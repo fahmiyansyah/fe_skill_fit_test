@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { SearchableSelect } from '../../components/ui/SearchableSelect'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { TrendChart } from '../../components/ui/TrendChart'
 import { formatCurrency, formatDateLong, formatMonthLong } from '../../lib/formatters'
@@ -83,28 +84,27 @@ export function ReportsPage({
           <div className="chip-row">
             <label className="chip">
               Tahun
-              <select
-                className="select-control"
+              <SearchableSelect
                 value={selectedYear}
-                onChange={(event) => setSelectedYear(Number(event.target.value))}
-              >
-                <option value={2026}>2026</option>
-                <option value={2025}>2025</option>
-              </select>
+                options={[
+                  { value: 2026, label: '2026' },
+                  { value: 2025, label: '2025' },
+                ]}
+                onChange={(nextValue) => setSelectedYear(Number(nextValue))}
+                searchPlaceholder="Cari tahun..."
+              />
             </label>
             <label className="chip">
               Bulan
-              <select
-                className="select-control"
+              <SearchableSelect
                 value={effectiveMonthKey}
-                onChange={(event) => setSelectedMonthKey(event.target.value)}
-              >
-                {monthlyFinanceSeries.map((item) => (
-                  <option key={item.monthKey} value={item.monthKey}>
-                    {formatMonthLong(item.monthKey)}
-                  </option>
-                ))}
-              </select>
+                options={monthlyFinanceSeries.map((item) => ({
+                  value: item.monthKey,
+                  label: formatMonthLong(item.monthKey),
+                }))}
+                onChange={setSelectedMonthKey}
+                searchPlaceholder="Cari bulan..."
+              />
             </label>
           </div>
         </div>
@@ -141,8 +141,10 @@ export function ReportsPage({
               <article key={entry.id} className="list-item">
                 <div className="split-line">
                   <div>
-                    <h3 className="list-item__title">{entry.description}</h3>
-                    <div className="list-item__meta">{formatDateLong(entry.expenseDate)} · {entry.attachment}</div>
+                    <h3 className="list-item__title">{entry.categoryName || 'Pengeluaran'}</h3>
+                    <div className="list-item__meta">
+                      {entry.description || 'Tanpa keterangan'} · {formatDateLong(entry.expenseDate)}
+                    </div>
                   </div>
                   <strong>{formatCurrency(entry.amount)}</strong>
                 </div>
@@ -181,15 +183,17 @@ export function ReportsPage({
             Halaman {reportBillsTable.meta.currentPage} dari {reportBillsTable.meta.lastPage} · Total {reportBillsTable.meta.total}
           </div>
           <div className="pagination__actions">
-            <select
-              className="select-control pagination__select"
+            <SearchableSelect
+              className="pagination__select"
               value={reportBillsTable.meta.perPage}
-              onChange={(event) => reportBillsTable.setPerPage(Number(event.target.value))}
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-            </select>
+              options={[
+                { value: 10, label: '10' },
+                { value: 25, label: '25' },
+                { value: 50, label: '50' },
+              ]}
+              onChange={(nextValue) => reportBillsTable.setPerPage(Number(nextValue))}
+              searchPlaceholder="Cari jumlah data..."
+            />
             <button
               type="button"
               className="button button--subtle"

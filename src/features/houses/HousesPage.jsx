@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ResourceWorkspace } from '../../components/shared/ResourceWorkspace'
+import { SearchableSelect } from '../../components/ui/SearchableSelect'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
@@ -309,17 +310,15 @@ function AddResidentModal({ houseId, residents, activeAssignments, hasHeadOfFami
                 <div className="form-grid">
                   <label className="field">
                     <span className="field__label">Penghuni</span>
-                    <select
-                      className="select-control"
+                    <SearchableSelect
                       value={formValues.residentId}
-                      onChange={(event) => setFormValues((current) => ({ ...current, residentId: event.target.value }))}
-                    >
-                      {selectableResidents.map((resident) => (
-                        <option key={resident.id} value={resident.id}>
-                          {resident.fullName}
-                        </option>
-                      ))}
-                    </select>
+                      options={selectableResidents.map((resident) => ({
+                        value: resident.id,
+                        label: resident.fullName,
+                      }))}
+                      onChange={(nextValue) => setFormValues((current) => ({ ...current, residentId: nextValue }))}
+                      searchPlaceholder="Cari penghuni..."
+                    />
                   </label>
                   <label className="field">
                     <span className="field__label">Mulai huni</span>

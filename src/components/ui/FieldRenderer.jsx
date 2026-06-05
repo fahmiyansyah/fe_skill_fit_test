@@ -1,3 +1,5 @@
+import { SearchableSelect } from './SearchableSelect'
+
 export function FieldRenderer({ field, onChange, value }) {
   if (field.type === 'hidden') {
     return null
@@ -49,18 +51,14 @@ export function FieldRenderer({ field, onChange, value }) {
     return (
       <label className={wrapperClassName}>
         <span className="field__label">{field.label}</span>
-        <select
-          className="select-control"
+        <SearchableSelect
+          allowEmpty
           value={value ?? ''}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">Pilih...</option>
-          {field.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          options={field.options}
+          onChange={onChange}
+          placeholder="Pilih..."
+          searchPlaceholder={`Cari ${field.label?.toLowerCase() ?? 'opsi'}...`}
+        />
         {field.hint ? <span className="field__hint">{field.hint}</span> : null}
       </label>
     )

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
+import { SearchableSelect } from '../../components/ui/SearchableSelect'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
@@ -149,16 +150,18 @@ export function ExpensesPage({ dataVersion, saveExpense }) {
             <div className="pagination__meta">
               Halaman {expensesTable.meta.currentPage} dari {expensesTable.meta.lastPage} · Total {expensesTable.meta.total}
             </div>
-            <div className="pagination__actions">
-              <select
-                className="select-control pagination__select"
+              <div className="pagination__actions">
+              <SearchableSelect
+                className="pagination__select"
                 value={expensesTable.meta.perPage}
-                onChange={(event) => expensesTable.setPerPage(Number(event.target.value))}
-              >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-              </select>
+                options={[
+                  { value: 10, label: '10' },
+                  { value: 25, label: '25' },
+                  { value: 50, label: '50' },
+                ]}
+                onChange={(nextValue) => expensesTable.setPerPage(Number(nextValue))}
+                searchPlaceholder="Cari jumlah data..."
+              />
               <button
                 type="button"
                 className="button button--subtle"
@@ -186,17 +189,15 @@ export function ExpensesPage({ dataVersion, saveExpense }) {
             <div className="form-grid">
               <label className="field">
                 <span className="field__label">Kategori</span>
-                <select
-                  className="select-control"
+                <SearchableSelect
                   value={resolvedExpenseCategoryId}
-                  onChange={(event) => setExpenseForm((current) => ({ ...current, expenseCategoryId: event.target.value }))}
-                >
-                  {categoriesTable.rows.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
+                  options={categoriesTable.rows.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                  }))}
+                  onChange={(nextValue) => setExpenseForm((current) => ({ ...current, expenseCategoryId: nextValue }))}
+                  searchPlaceholder="Cari kategori..."
+                />
               </label>
               <label className="field">
                 <span className="field__label">Tanggal</span>

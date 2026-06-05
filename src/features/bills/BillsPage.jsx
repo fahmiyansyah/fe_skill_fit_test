@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { SearchableSelect } from '../../components/ui/SearchableSelect'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatMonthLong } from '../../lib/formatters'
@@ -75,29 +76,30 @@ export function BillsPage({
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
           <label className="chip">
             Tahun
-            <select
-              className="select-control"
+            <SearchableSelect
               value={selectedYear}
-              onChange={(event) => setSelectedYear(Number(event.target.value))}
-            >
-              <option value={2026}>2026</option>
-              <option value={2025}>2025</option>
-            </select>
+              options={[
+                { value: 2026, label: '2026' },
+                { value: 2025, label: '2025' },
+              ]}
+              onChange={(nextValue) => setSelectedYear(Number(nextValue))}
+              searchPlaceholder="Cari tahun..."
+            />
           </label>
           <label className="chip">
             Bulan (Filter)
-            <select
-              className="select-control"
+            <SearchableSelect
+              allowEmpty
               value={selectedMonthKey}
-              onChange={(event) => setSelectedMonthKey(event.target.value)}
-            >
-              <option value="">Semua bulan</option>
-              {monthOptions.map((monthKey) => (
-                <option key={monthKey} value={monthKey}>
-                  {formatMonthLong(monthKey)}
-                </option>
-              ))}
-            </select>
+              options={monthOptions.map((monthKey) => ({
+                value: monthKey,
+                label: formatMonthLong(monthKey),
+              }))}
+              onChange={setSelectedMonthKey}
+              emptyLabel="Semua bulan"
+              placeholder="Semua bulan"
+              searchPlaceholder="Cari bulan..."
+            />
           </label>
         </div>
       </div>
@@ -158,15 +160,17 @@ export function BillsPage({
                 Halaman {billsTable.meta.currentPage} dari {billsTable.meta.lastPage} · Total {billsTable.meta.total}
               </div>
               <div className="pagination__actions">
-                <select
-                  className="select-control pagination__select"
+                <SearchableSelect
+                  className="pagination__select"
                   value={billsTable.meta.perPage}
-                  onChange={(event) => billsTable.setPerPage(Number(event.target.value))}
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
+                  options={[
+                    { value: 10, label: '10' },
+                    { value: 25, label: '25' },
+                    { value: 50, label: '50' },
+                  ]}
+                  onChange={(nextValue) => billsTable.setPerPage(Number(nextValue))}
+                  searchPlaceholder="Cari jumlah data..."
+                />
                 <button
                   type="button"
                   className="button button--subtle"

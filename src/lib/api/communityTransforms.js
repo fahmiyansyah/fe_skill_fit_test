@@ -188,6 +188,7 @@ export function normalizeMonthlyDetail(item) {
     expenseEntries: (item.expenses ?? []).map((expense) => ({
       id: expense.id,
       expenseCategoryId: expense.expense_category_id,
+      categoryName: expense.category?.name ?? '',
       expenseDate: toDateString(expense.expense_date),
       amount: toNumber(expense.amount),
       description: expense.description ?? '',

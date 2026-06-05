@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DataTable } from '../../components/ui/DataTable'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { SearchableSelect } from '../../components/ui/SearchableSelect'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatCurrency, formatDateLong } from '../../lib/formatters'
 import { normalizeMonthlyBill, normalizePayment } from '../../lib/api/communityTransforms'
 import { usePaginatedCollection } from '../../lib/api/usePaginatedCollection'
+import { error, success } from '../../lib/notifications'
 
 function normalizeHeadOfFamily(item) {
   return {
@@ -134,20 +136,25 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
       : selectedBillIds
 
     if (submitBillIds.length === 0) {
+      error('Pilih minimal satu tagihan untuk diproses.')
       return
     }
 
-    await recordPayment({
-      ...paymentForm,
-      annualPayment,
-      billIds: submitBillIds,
-    })
-
-    setSelectedPaymentId(null)
-    setSelectedBillIds([])
-    setAnnualPayment(false)
-    setPaymentForm({ paymentDate: '2026-06-04', paymentMethod: 'Transfer', notes: '' })
-    setMode('table')
+    try {
+      await recordPayment({
+        ...paymentForm,
+        annualPayment,
+        billIds: submitBillIds,
+      })
+      success('Pembayaran berhasil disimpan')
+      setSelectedPaymentId(null)
+      setSelectedBillIds([])
+      setAnnualPayment(false)
+      setPaymentForm({ paymentDate: '2026-06-04', paymentMethod: 'Transfer', notes: '' })
+      setMode('table')
+    } catch (err) {
+      error(err.message || 'Gagal menyimpan pembayaran')
+    }
   }
 
   return (
@@ -204,16 +211,18 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
             <div className="pagination__meta">
               Halaman {paymentsTable.meta.currentPage} dari {paymentsTable.meta.lastPage} · Total {paymentsTable.meta.total}
             </div>
-            <div className="pagination__actions">
-              <select
-                className="select-control pagination__select"
+              <div className="pagination__actions">
+              <SearchableSelect
+                className="pagination__select"
                 value={paymentsTable.meta.perPage}
-                onChange={(event) => paymentsTable.setPerPage(Number(event.target.value))}
-              >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-              </select>
+                options={[
+                  { value: 10, label: '10' },
+                  { value: 25, label: '25' },
+                  { value: 50, label: '50' },
+                ]}
+                onChange={(nextValue) => paymentsTable.setPerPage(Number(nextValue))}
+                searchPlaceholder="Cari jumlah data..."
+              />
               <button
                 type="button"
                 className="button button--subtle"
@@ -241,22 +250,20 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
             <div className="form-grid">
               <label className="field">
                 <span className="field__label">Kepala keluarga / penagih</span>
-                <select
-                  className="select-control"
+                <SearchableSelect
                   value={selectedResidentId}
-                  onChange={(event) => {
-                    setSelectedResidentId(event.target.value)
+                  options={headOfFamiliesTable.rows.map((item) => ({
+                    value: item.residentId,
+                    label: `${item.residentName} - ${item.houseNumber}`,
+                  }))}
+                  onChange={(nextValue) => {
+                    setSelectedResidentId(nextValue)
                     setSelectedBillIds([])
                     setAnnualPayment(false)
                     paymentBillsTable.setPage(1)
                   }}
-                >
-                  {headOfFamiliesTable.rows.map((item) => (
-                    <option key={item.residentId} value={item.residentId}>
-                      {item.residentName} - {item.houseNumber}
-                    </option>
-                  ))}
-                </select>
+                  searchPlaceholder="Cari kepala keluarga..."
+                />
               </label>
               <label className="field">
                 <span className="field__label">Tanggal bayar</span>
@@ -269,15 +276,16 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
               </label>
               <label className="field">
                 <span className="field__label">Metode</span>
-                <select
-                  className="select-control"
+                <SearchableSelect
                   value={paymentForm.paymentMethod}
-                  onChange={(event) => setPaymentForm((current) => ({ ...current, paymentMethod: event.target.value }))}
-                >
-                  <option>Transfer</option>
-                  <option>Cash</option>
-                  <option>QRIS</option>
-                </select>
+                  options={[
+                    { value: 'Transfer', label: 'Transfer' },
+                    { value: 'Cash', label: 'Cash' },
+                    { value: 'QRIS', label: 'QRIS' },
+                  ]}
+                  onChange={(nextValue) => setPaymentForm((current) => ({ ...current, paymentMethod: nextValue }))}
+                  searchPlaceholder="Cari metode bayar..."
+                />
               </label>
               <label className="field field--full">
                 <span className="field__label">Catatan</span>
