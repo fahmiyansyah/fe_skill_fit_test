@@ -481,15 +481,19 @@ export function useCommunityAdminData(initialActivePage = 'dashboard') {
   }
 
   async function recordPayment(payload) {
+    const body = {
+      payment_date: payload.paymentDate,
+      payment_method: payload.paymentMethod,
+      notes: payload.notes || null,
+      annual_payment: Boolean(payload.annualPayment),
+      ...(payload.residentId ? { resident_id: Number(payload.residentId) } : {}),
+      ...(payload.houseId ? { house_id: Number(payload.houseId) } : {}),
+      ...(payload.billIds?.length ? { monthly_bill_ids: payload.billIds.map(Number) } : {}),
+    }
+
     await apiRequest('/custom/payments/record', {
       method: 'POST',
-      body: JSON.stringify({
-        payment_date: payload.paymentDate,
-        payment_method: payload.paymentMethod,
-        notes: payload.notes || null,
-        annual_payment: Boolean(payload.annualPayment),
-        monthly_bill_ids: payload.billIds.map(Number),
-      }),
+      body: JSON.stringify(body),
     })
 
     setDataVersion((current) => current + 1)

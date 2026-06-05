@@ -135,8 +135,13 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
         : (residentOutstandingBills[0] ? [String(residentOutstandingBills[0].id)] : []))
       : selectedBillIds
 
-    if (submitBillIds.length === 0) {
+    if (!annualPayment && submitBillIds.length === 0) {
       error('Pilih minimal satu tagihan untuk diproses.')
+      return
+    }
+
+    if (!selectedHeadOfFamily) {
+      error('Pilih kepala keluarga terlebih dahulu.')
       return
     }
 
@@ -145,6 +150,8 @@ export function PaymentsPage({ dataVersion, paymentDraft, recordPayment }) {
         ...paymentForm,
         annualPayment,
         billIds: submitBillIds,
+        residentId: selectedHeadOfFamily.residentId,
+        houseId: selectedHeadOfFamily.houseId,
       })
       success('Pembayaran berhasil disimpan')
       setSelectedPaymentId(null)

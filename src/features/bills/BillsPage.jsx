@@ -118,6 +118,7 @@ export function BillsPage({
           <>
             <DataTable
               columns={[
+                { key: 'billLabel', label: 'Periode', sortKey: 'bill_month' },
                 { key: 'houseNumber', label: 'Rumah', sortKey: 'house_number' },
                 { key: 'residentName', label: 'Kepala keluarga', sortKey: 'resident_name' },
                 { key: 'totalAmount', label: 'Total', sortKey: 'total_amount', render: (row) => formatCurrency(row.totalAmount) },
